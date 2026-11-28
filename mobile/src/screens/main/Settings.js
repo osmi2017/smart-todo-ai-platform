@@ -32,7 +32,7 @@ export default function Settings({ navigation }) {
       <Card>
         <Text style={styles.cardTitle}>Application</Text>
         <Text style={styles.hint}>
-          Smart Todo AI — version mobile. Toutes les données sont synchronisées avec la plateforme.
+          Promis AI — version mobile. Toutes les données sont synchronisées avec la plateforme.
         </Text>
       </Card>
 

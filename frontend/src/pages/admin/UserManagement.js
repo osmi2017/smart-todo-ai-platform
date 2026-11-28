@@ -8,11 +8,13 @@ import {
 } from '@chakra-ui/react';
 import { FiPlus, FiEdit2, FiTrash2, FiShield } from 'react-icons/fi';
 import { useQuery, useMutation, useQueryClient } from 'react-query';
+import { useTranslation } from 'react-i18next';
 import { useCrudService } from '../../utils/createCrudService';
 import { useAuth } from '../../context/AuthContext';
 
 const UserManagement = () => {
   const toast = useToast();
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { user: currentUser, isSuperAdmin, axiosInstance } = useAuth();
   const { isOpen, onOpen, onClose } = useDisclosure();
@@ -45,11 +47,11 @@ const UserManagement = () => {
     {
       onSuccess: () => {
         queryClient.invalidateQueries('managed-users');
-        toast({ title: 'Utilisateur cr\u00e9\u00e9', status: 'success', duration: 3000 });
+        toast({ title: t('admin.userCreated'), status: 'success', duration: 3000 });
         handleClose();
       },
       onError: (err) => {
-        toast({ title: 'Erreur', description: JSON.stringify(err.response?.data || 'Erreur'), status: 'error', duration: 3000 });
+        toast({ title: t('common.error'), description: JSON.stringify(err.response?.data || t('common.error')), status: 'error', duration: 3000 });
       },
     }
   );
@@ -59,11 +61,11 @@ const UserManagement = () => {
     {
       onSuccess: () => {
         queryClient.invalidateQueries('managed-users');
-        toast({ title: 'Utilisateur mis \u00e0 jour', status: 'success', duration: 3000 });
+        toast({ title: t('admin.userUpdated'), status: 'success', duration: 3000 });
         handleClose();
       },
       onError: (err) => {
-        toast({ title: 'Erreur', description: JSON.stringify(err.response?.data || 'Erreur'), status: 'error', duration: 3000 });
+        toast({ title: t('common.error'), description: JSON.stringify(err.response?.data || t('common.error')), status: 'error', duration: 3000 });
       },
     }
   );
@@ -73,7 +75,7 @@ const UserManagement = () => {
     {
       onSuccess: () => {
         queryClient.invalidateQueries('managed-users');
-        toast({ title: 'Utilisateur supprim\u00e9', status: 'info', duration: 3000 });
+        toast({ title: t('admin.userDeleted'), status: 'info', duration: 3000 });
       },
     }
   );
@@ -153,35 +155,39 @@ const UserManagement = () => {
 
   const getRoleBadge = (role) => {
     const colors = { superadmin: 'purple', admin: 'orange', user: 'green' };
-    const labels = { superadmin: 'SuperAdmin', admin: 'Admin', user: 'User' };
+    const labels = {
+      superadmin: t('admin.roles.superAdmin'),
+      admin: t('admin.roles.admin'),
+      user: t('admin.roles.user'),
+    };
     return <Badge colorScheme={colors[role] || 'gray'}>{labels[role] || role}</Badge>;
   };
 
   if (isLoading) return <Box p={8}><Spinner size="xl" /></Box>;
-  if (error) return <Box p={8}><Alert status="error"><AlertIcon />Erreur de chargement</Alert></Box>;
+  if (error) return <Box p={8}><Alert status="error"><AlertIcon />{t('admin.loadError')}</Alert></Box>;
 
   const userList = Array.isArray(users) ? users : users.results || [];
 
   return (
     <Box p={8}>
       <HStack justify="space-between" mb={6}>
-        <Heading size="lg">Gestion des utilisateurs</Heading>
+        <Heading size="lg">{t('admin.userManagement')}</Heading>
         <Button leftIcon={<FiPlus />} colorScheme="blue" onClick={() => handleOpen()}>
-          Nouvel utilisateur
+          {t('admin.newUser')}
         </Button>
       </HStack>
 
       <Table variant="simple">
         <Thead>
           <Tr>
-            <Th>Nom d'utilisateur</Th>
-            <Th>Email</Th>
-            <Th>Téléphone</Th>
-            <Th>Nom complet</Th>
-            <Th>Profile</Th>
-            <Th>Entreprise</Th>
-            <Th>Groupes</Th>
-            <Th>Actions</Th>
+            <Th>{t('admin.username')}</Th>
+            <Th>{t('admin.column.email')}</Th>
+            <Th>{t('admin.phone')}</Th>
+            <Th>{t('admin.column.fullName')}</Th>
+            <Th>{t('admin.column.role')}</Th>
+            <Th>{t('admin.column.company')}</Th>
+            <Th>{t('admin.column.groups')}</Th>
+            <Th>{t('admin.column.actions')}</Th>
           </Tr>
         </Thead>
         <Tbody>
@@ -209,9 +215,9 @@ const UserManagement = () => {
               </Td>
               <Td>
                 <HStack spacing={2}>
-                  <IconButton size="sm" icon={<FiEdit2 />} onClick={() => handleOpen(u)} aria-label="Modifier" />
+                  <IconButton size="sm" icon={<FiEdit2 />} onClick={() => handleOpen(u)} aria-label={t('common.edit')} />
                   {u.id !== currentUser?.id && (
-                    <IconButton size="sm" icon={<FiTrash2 />} colorScheme="red" onClick={() => deleteMutation.mutate(u.id)} aria-label="Supprimer" />
+                    <IconButton size="sm" icon={<FiTrash2 />} colorScheme="red" onClick={() => deleteMutation.mutate(u.id)} aria-label={t('common.delete')} />
                   )}
                 </HStack>
               </Td>
@@ -223,11 +229,11 @@ const UserManagement = () => {
       <Modal isOpen={isOpen} onClose={handleClose} size="lg">
         <ModalOverlay />
         <ModalContent>
-          <ModalHeader>{editingUser ? 'Modifier' : 'Cr\u00e9er'} un utilisateur</ModalHeader>
+          <ModalHeader>{editingUser ? t('admin.editUser') : t('admin.createUser')}</ModalHeader>
           <ModalCloseButton />
           <ModalBody>
             <FormControl mb={4} isRequired>
-              <FormLabel>Nom d'utilisateur</FormLabel>
+              <FormLabel>{t('admin.username')}</FormLabel>
               <Input
                 value={form.username}
                 onChange={(e) => setForm({ ...form, username: e.target.value })}
@@ -235,38 +241,38 @@ const UserManagement = () => {
               />
             </FormControl>
             <FormControl mb={4} isRequired>
-              <FormLabel>Email</FormLabel>
+              <FormLabel>{t('admin.column.email')}</FormLabel>
               <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
             </FormControl>
             <FormControl mb={4}>
-              <FormLabel>Téléphone</FormLabel>
+              <FormLabel>{t('admin.phone')}</FormLabel>
               <Input value={form.phone || ''} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
             </FormControl>
             <HStack mb={4} spacing={4}>
               <FormControl>
-                <FormLabel>Prénoms</FormLabel>
+                <FormLabel>{t('admin.firstName')}</FormLabel>
                 <Input value={form.first_name} onChange={(e) => setForm({ ...form, first_name: e.target.value })} />
               </FormControl>
               <FormControl>
-                <FormLabel>Nom</FormLabel>
+                <FormLabel>{t('admin.lastName')}</FormLabel>
                 <Input value={form.last_name} onChange={(e) => setForm({ ...form, last_name: e.target.value })} />
               </FormControl>
             </HStack>
             <FormControl mb={4}>
-              <FormLabel>Profile</FormLabel>
+              <FormLabel>{t('admin.column.role')}</FormLabel>
               <Select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
-                <option value="user">User</option>
-                <option value="admin">Admin</option>
-                {isSuperAdmin && <option value="superadmin">SuperAdmin</option>}
+                <option value="user">{t('admin.roles.user')}</option>
+                <option value="admin">{t('admin.roles.admin')}</option>
+                {isSuperAdmin && <option value="superadmin">{t('admin.roles.superAdmin')}</option>}
               </Select>
             </FormControl>
             <FormControl mb={4}>
-              <FormLabel>Entreprise{!isSuperAdmin ? '' : ' *'}</FormLabel>
+              <FormLabel>{t('admin.column.company')}{!isSuperAdmin ? '' : ' *'}</FormLabel>
               {isSuperAdmin ? (
                 <Select
                   value={form.company}
                   onChange={(e) => setForm({ ...form, company: e.target.value })}
-                  placeholder="Sélectionner une entreprise"
+                  placeholder={t('admin.selectCompany')}
                 >
                   {companyList.map((c) => (
                     <option key={c.id} value={c.id}>{c.name}</option>
@@ -281,12 +287,12 @@ const UserManagement = () => {
               )}
             </FormControl>
             <FormControl mb={4}>
-              <FormLabel>Groupes</FormLabel>
+              <FormLabel>{t('admin.column.groups')}</FormLabel>
               <HStack mb={2}>
                 <Select
                   value={selectedGroupId}
                   onChange={(e) => setSelectedGroupId(e.target.value)}
-                  placeholder="Sélectionner un groupe"
+                  placeholder={t('admin.selectGroup')}
                   flex={1}
                 >
                   {groupList
@@ -295,7 +301,7 @@ const UserManagement = () => {
                       <option key={g.id} value={g.id}>{g.name} ({g.company_name})</option>
                     ))}
                 </Select>
-                <Button size="sm" onClick={addGroupToForm} colorScheme="purple">Ajouter</Button>
+                <Button size="sm" onClick={addGroupToForm} colorScheme="purple">{t('common.add')}</Button>
               </HStack>
               {form.group_ids.length > 0 && (
                 <Wrap>
@@ -314,14 +320,14 @@ const UserManagement = () => {
               )}
             </FormControl>
             <FormControl mb={4} isRequired={!editingUser}>
-              <FormLabel>Mot de passe{editingUser ? ' (laisser vide pour ne pas changer)' : ''}</FormLabel>
+              <FormLabel>{t('admin.password')}{editingUser ? ` (${t('admin.passwordHint')})` : ''}</FormLabel>
               <Input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
             </FormControl>
           </ModalBody>
           <ModalFooter>
-            <Button variant="ghost" mr={3} onClick={handleClose}>Annuler</Button>
+            <Button variant="ghost" mr={3} onClick={handleClose}>{t('common.cancel')}</Button>
             <Button colorScheme="blue" onClick={handleSubmit} isLoading={createMutation.isLoading || updateMutation.isLoading}>
-              {editingUser ? 'Mettre \u00e0 jour' : 'Cr\u00e9er'}
+              {editingUser ? t('common.update') : t('common.create')}
             </Button>
           </ModalFooter>
         </ModalContent>

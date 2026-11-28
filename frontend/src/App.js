@@ -19,6 +19,9 @@ import Milestones from './pages/Milestones';  // ← IMPORT AJOUTÉ
 import MilestoneDetail from './pages/MilestoneDetail';  // ← IMPORT AJOUTÉ
 import Profile from './pages/Profile';
 import Analytics from './pages/Analytics';
+import Billing from './pages/Billing';
+import BillingSuccess from './pages/BillingSuccess';
+import BillingCancel from './pages/BillingCancel';
 import Meetings from './pages/Meetings';
 import MeetingDetail from './pages/MeetingDetail';
 import MeetingForm from './pages/MeetingForm';
@@ -193,6 +196,9 @@ function App() {
                   <Route path="missions/:id" element={<MissionDetail />} />
                   <Route path="missions/:id/edit" element={<MissionForm />} />
                   <Route path="analytics" element={<Analytics />} />
+                  <Route path="billing" element={<Billing />} />
+                  <Route path="billing/success" element={<BillingSuccess />} />
+                  <Route path="billing/cancel" element={<BillingCancel />} />
                   <Route path="parc" element={<FleetDashboard />} />
                   <Route path="parc/vehicles" element={<Vehicles />} />
                   <Route path="parc/maintenance" element={<Maintenance />} />

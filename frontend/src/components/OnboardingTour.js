@@ -211,7 +211,7 @@ const OnboardingTour = () => {
             <HStack spacing={2}>
               <Icon as={FiCpu} boxSize={5} />
               <Text fontWeight="700" fontSize="md">
-                SmartTodoAI
+                Promis AI
               </Text>
             </HStack>
             <IconButton

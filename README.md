@@ -1,4 +1,4 @@
-# 🧠 Smart Todo AI Platform
+# 🧠 Promis AI
 
 [![Python](https://img.shields.io/badge/Python-3.9+-blue.svg)](https://python.org)
 [![Django](https://img.shields.io/badge/Django-4.2-green.svg)](https://djangoproject.com)

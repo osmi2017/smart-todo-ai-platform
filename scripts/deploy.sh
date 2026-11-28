@@ -1,6 +1,6 @@
 #!/bin/bash
 
-echo "🚀 Déploiement Smart Todo AI Platform"
+echo "🚀 Déploiement Promis AI"
 
 # Build et push des images Docker
 docker-compose -f docker-compose.prod.yml build

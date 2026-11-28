@@ -8,6 +8,7 @@ from .views_mission import MissionViewSet
 from .views_currency import CurrencyListView
 from .views_geocode import GeocodeView
 from .views_tasks import task_status
+from .views_billing import SubscriptionView
 from .views_parc import (
     VehicleViewSet, VehiclePhotoViewSet, VehicleAssignmentViewSet, VehicleDocumentViewSet,
     MaintenanceViewSet, MaintenanceScheduleViewSet, OdometerReadingViewSet,
@@ -50,5 +51,6 @@ urlpatterns = [
     path('search/', search_view, name='global-search'),
     path('currencies/', CurrencyListView.as_view(), name='currency-list'),
     path('geocode/', GeocodeView.as_view(), name='geocode'),
+    path('billing/subscription/', SubscriptionView.as_view(), name='billing-subscription'),
     path('', include(router.urls)),
 ]

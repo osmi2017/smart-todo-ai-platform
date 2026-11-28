@@ -62,7 +62,7 @@ export default function Register({ navigation }) {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.brandBox}>
           <Text style={styles.logo}>🧠</Text>
-          <Text style={styles.brand}>Smart Todo AI</Text>
+          <Text style={styles.brand}>Promis AI</Text>
           <Text style={styles.formTitle}>Créer un compte</Text>
         </View>
 

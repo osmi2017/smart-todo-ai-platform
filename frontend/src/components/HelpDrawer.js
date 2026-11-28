@@ -70,7 +70,7 @@ const HelpDrawer = ({ isOpen, onClose }) => {
             <Box>
               <Heading size="sm">{t('help.title')}</Heading>
               <Text fontSize="xs" color="gray.500">
-                SmartTodoAI
+                Promis AI
               </Text>
             </Box>
           </HStack>

@@ -1396,3 +1396,43 @@ class DriverInfraction(models.Model):
     def __str__(self):
         return f'{self.get_type_display()} - {self.driver} - {self.montant}'
 
+
+
+class Subscription(models.Model):
+    """Abonnement d'une entreprise (Stripe)"""
+    PLAN_CHOICES = (
+        ('starter', 'Starter'),
+        ('team', 'Team'),
+        ('business', 'Business'),
+    )
+    BILLING_CYCLE_CHOICES = (
+        ('month', 'Mensuel'),
+        ('year', 'Annuel'),
+    )
+    STATUS_CHOICES = (
+        ('active', 'Actif'),
+        ('trialing', "Période d'essai"),
+        ('past_due', 'Impayé'),
+        ('canceled', 'Annulé'),
+        ('incomplete', 'Incomplet'),
+        ('unpaid', 'Non payé'),
+    )
+
+    company = models.OneToOneField(Company, on_delete=models.CASCADE, related_name='subscription')
+    plan = models.CharField(max_length=20, choices=PLAN_CHOICES)
+    billing_cycle = models.CharField(max_length=10, choices=BILLING_CYCLE_CHOICES, default='month')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='active')
+    stripe_customer_id = models.CharField(max_length=255, blank=True, default='')
+    stripe_subscription_id = models.CharField(max_length=255, blank=True, null=True, unique=True)
+    current_period_end = models.DateTimeField(null=True, blank=True)
+    cancel_at_period_end = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'subscriptions'
+        verbose_name = 'Abonnement'
+        verbose_name_plural = 'Abonnements'
+
+    def __str__(self):
+        return f'{self.company.name} - {self.get_plan_display()}'

@@ -43,7 +43,7 @@ export default function Login({ navigation }) {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.brandBox}>
           <Text style={styles.logo}>🧠</Text>
-          <Text style={styles.brand}>Smart Todo AI</Text>
+          <Text style={styles.brand}>Promis AI</Text>
           <Text style={styles.tagline}>
             Gérez vos projets, tâches et réunions avec l'intelligence artificielle.
           </Text>

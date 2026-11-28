@@ -8,9 +8,9 @@ from drf_yasg import openapi
 
 schema_view = get_schema_view(
     openapi.Info(
-        title="Smart Todo AI API",
+        title="Promis AI API",
         default_version='v1',
-        description="API pour la plateforme Smart Todo AI",
+        description="API pour la plateforme Promis AI",
         contact=openapi.Contact(email="contact@example.com"),
         license=openapi.License(name="MIT License"),
     ),

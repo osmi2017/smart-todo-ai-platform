@@ -23,7 +23,7 @@ import {
   useBreakpointValue,
 } from '@chakra-ui/react';
 import { FiEye, FiEyeOff, FiCpu, FiZap, FiShield, FiCheckCircle } from 'react-icons/fi';
-import { Link as RouterLink, useNavigate } from 'react-router-dom';
+import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../context/AuthContext';
 
@@ -31,6 +31,7 @@ const Login = () => {
   const [showPassword, setShowPassword] = React.useState(false);
   const [isLoading, setIsLoading] = React.useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
   const toast = useToast();
   const { login } = useAuth();
   const isMobile = useBreakpointValue({ base: true, md: false });
@@ -46,7 +47,8 @@ const Login = () => {
     const result = await login(username, password);
 
     if (result.success) {
-      navigate('/dashboard');
+      const redirectTo = location.state?.from?.pathname || '/dashboard';
+      navigate(redirectTo, { replace: true });
     } else {
       toast({
         title: t('auth.loginError'),
@@ -117,7 +119,7 @@ const Login = () => {
 
           <VStack spacing={3} textAlign="center">
             <Heading color="white" fontSize="3xl" fontWeight="700">
-              SmartTodoAI
+              Promis AI
             </Heading>
             <Text color="whiteAlpha.800" fontSize="lg" maxW="sm">
               {t('auth.platformDesc')}
@@ -169,7 +171,7 @@ const Login = () => {
               <Icon as={FiCpu} color="white" boxSize={6} />
             </Box>
             <Heading size="xl" fontWeight="700">
-              SmartTodoAI
+              Promis AI
             </Heading>
           </HStack>
 

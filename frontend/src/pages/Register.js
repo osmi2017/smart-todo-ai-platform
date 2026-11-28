@@ -155,7 +155,7 @@ const Register = () => {
 
           <VStack spacing={3} textAlign="center">
             <Heading color="white" fontSize="3xl" fontWeight="700">
-              SmartTodoAI
+              Promis AI
             </Heading>
             <Text color="whiteAlpha.800" fontSize="lg" maxW="sm">
               {t('auth.registerSubtitle')}
@@ -207,7 +207,7 @@ const Register = () => {
               <Icon as={FiCpu} color="white" boxSize={6} />
             </Box>
             <Heading size="xl" fontWeight="700">
-              SmartTodoAI
+              Promis AI
             </Heading>
           </HStack>
 

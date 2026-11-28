@@ -41,12 +41,15 @@ import {
   FiDroplet,
   FiUserCheck,
   FiChevronDown,
+  FiCreditCard,
+  FiLock,
 } from 'react-icons/fi';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../context/AuthContext';
 import { useQuery } from 'react-query';
 import { useTaskService } from '../services/taskService';
 import { useProjectService } from '../services/projectService';
+import { useSubscription } from '../hooks/useSubscription';
 
 const Sidebar = ({ collapsed, onToggle, isMobile, isOpen, onClose }) => {
   const location = useLocation();
@@ -54,6 +57,9 @@ const Sidebar = ({ collapsed, onToggle, isMobile, isOpen, onClose }) => {
   const { user, isAdmin, isSuperAdmin, company } = useAuth();
   const taskService = useTaskService();
   const projectService = useProjectService();
+  const { data: subscription, isLoading: isSubscriptionLoading } = useSubscription();
+  const hasSubscription = Boolean(subscription?.plan);
+  const isMenuLocked = !isSubscriptionLoading && !hasSubscription;
   const bgColor = useColorModeValue('white', 'gray.900');
   const borderColor = useColorModeValue('gray.100', 'gray.800');
   const hoverBg = useColorModeValue('gray.50', 'gray.800');
@@ -92,6 +98,7 @@ const Sidebar = ({ collapsed, onToggle, isMobile, isOpen, onClose }) => {
     { path: '/files', name: t('sidebar.files'), icon: FiHardDrive },
     { path: '/missions', name: t('sidebar.missions'), icon: FiMap },
     { path: '/analytics', name: t('sidebar.analytics'), icon: FiBarChart2 },
+    { path: '/billing', name: t('sidebar.billing'), icon: FiCreditCard },
     { path: '/parc', name: t('sidebar.parc'), icon: FiTruck, isParent: true },
     { path: '/parc/vehicles', name: t('sidebar.parcVehicles'), icon: FiTruck, nested: true, parent: '/parc' },
     { path: '/parc/maintenance', name: t('sidebar.parcMaintenance'), icon: FiTool, nested: true, parent: '/parc' },
@@ -131,7 +138,7 @@ const Sidebar = ({ collapsed, onToggle, isMobile, isOpen, onClose }) => {
         {!collapsed && (
           <Box>
             <Heading size="sm" fontWeight="700" color="gray.800">
-              SmartTodoAI
+              Promis AI
             </Heading>
             <Text fontSize="xs" color={mutedColor}>
               {t('sidebar.projectManagement')}
@@ -154,6 +161,42 @@ const Sidebar = ({ collapsed, onToggle, isMobile, isOpen, onClose }) => {
           '&::-webkit-scrollbar-thumb': { background: 'gray.200', borderRadius: '24px' },
         }}
       >
+        {isMenuLocked && (
+          collapsed ? (
+            <Tooltip label={t('sidebar.subscriptionRequired')} placement="right" hasArrow>
+              <Box
+                mx="auto"
+                mb={2}
+                p={2}
+                borderRadius="lg"
+                bg="orange.50"
+                color="orange.600"
+                aria-label={t('sidebar.subscriptionRequired')}
+              >
+                <Icon as={FiLock} boxSize={4} />
+              </Box>
+            </Tooltip>
+          ) : (
+            <Box mx={1} mb={2} px={3} py={3} borderRadius="lg" bg="orange.50" color="orange.700">
+              <HStack spacing={2} mb={1}>
+                <Icon as={FiLock} boxSize={4} aria-hidden="true" />
+                <Text fontSize="xs" fontWeight="600">
+                  {t('sidebar.subscriptionRequired')}
+                </Text>
+              </HStack>
+              <Link
+                as={RouterLink}
+                to="/billing"
+                fontSize="xs"
+                fontWeight="600"
+                textDecoration="underline"
+              >
+                {t('sidebar.viewPlans')}
+              </Link>
+            </Box>
+          )
+        )}
+
         {menuItems.map((item) => {
           if (item.nested) {
             const isVisible = !collapsed && parcOpen && location.pathname.startsWith(item.parent);
@@ -161,11 +204,20 @@ const Sidebar = ({ collapsed, onToggle, isMobile, isOpen, onClose }) => {
           }
           const isActive = location.pathname === item.path ||
             (item.path !== '/dashboard' && location.pathname.startsWith(item.path));
+          const isItemLocked = isMenuLocked && item.path !== '/billing';
           const MenuItemContent = (
             <HStack
               as={RouterLink}
               to={item.path}
-              onClick={item.isParent ? () => setParcOpen(!parcOpen) : undefined}
+              onClick={(event) => {
+                if (isItemLocked) {
+                  event.preventDefault();
+                  return;
+                }
+                if (item.isParent) setParcOpen(!parcOpen);
+              }}
+              aria-disabled={isItemLocked || undefined}
+              tabIndex={isItemLocked ? -1 : undefined}
               spacing={3}
               px={collapsed ? 0 : 3}
               py={2.5}
@@ -174,10 +226,15 @@ const Sidebar = ({ collapsed, onToggle, isMobile, isOpen, onClose }) => {
               bg={isActive ? activeBg : 'transparent'}
               color={isActive ? activeColor : textColor}
               justify={collapsed ? 'center' : 'flex-start'}
-              cursor="pointer"
+              cursor={isItemLocked ? 'not-allowed' : 'pointer'}
+              opacity={isItemLocked ? 0.45 : 1}
+              filter={isItemLocked ? 'blur(3px)' : 'none'}
+              userSelect={isItemLocked ? 'none' : 'auto'}
               _hover={{
-                bg: item.isParent ? (parcOpen ? activeBg : hoverBg) : isActive ? activeBg : hoverBg,
-                color: isActive ? activeColor : 'gray.800',
+                bg: isItemLocked
+                  ? 'transparent'
+                  : item.isParent ? (parcOpen ? activeBg : hoverBg) : isActive ? activeBg : hoverBg,
+                color: isItemLocked ? textColor : isActive ? activeColor : 'gray.800',
                 textDecoration: 'none',
               }}
               transition="all 0.15s ease"

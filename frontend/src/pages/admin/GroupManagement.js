@@ -8,11 +8,13 @@ import {
 } from '@chakra-ui/react';
 import { FiPlus, FiEdit2, FiTrash2, FiUsers } from 'react-icons/fi';
 import { useQuery, useMutation, useQueryClient } from 'react-query';
+import { useTranslation } from 'react-i18next';
 import { useCrudService } from '../../utils/createCrudService';
 import { useAuth } from '../../context/AuthContext';
 
 const GroupManagement = () => {
   const toast = useToast();
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { user: currentUser, isSuperAdmin, axiosInstance } = useAuth();
   const { isOpen, onOpen, onClose } = useDisclosure();
@@ -46,11 +48,11 @@ const GroupManagement = () => {
     {
       onSuccess: () => {
         queryClient.invalidateQueries('groups');
-        toast({ title: 'Groupe créé', status: 'success', duration: 3000 });
+        toast({ title: t('admin.groupCreated'), status: 'success', duration: 3000 });
         handleClose();
       },
       onError: (err) => {
-        toast({ title: 'Erreur', description: JSON.stringify(err.response?.data || 'Erreur'), status: 'error', duration: 3000 });
+        toast({ title: t('common.error'), description: JSON.stringify(err.response?.data || t('common.error')), status: 'error', duration: 3000 });
       },
     }
   );
@@ -61,11 +63,11 @@ const GroupManagement = () => {
       onSuccess: () => {
         queryClient.invalidateQueries('groups');
         queryClient.invalidateQueries('group-detail');
-        toast({ title: 'Groupe mis à jour', status: 'success', duration: 3000 });
+        toast({ title: t('admin.groupUpdated'), status: 'success', duration: 3000 });
         handleClose();
       },
       onError: (err) => {
-        toast({ title: 'Erreur', description: JSON.stringify(err.response?.data || 'Erreur'), status: 'error', duration: 3000 });
+        toast({ title: t('common.error'), description: JSON.stringify(err.response?.data || t('common.error')), status: 'error', duration: 3000 });
       },
     }
   );
@@ -75,10 +77,10 @@ const GroupManagement = () => {
     {
       onSuccess: () => {
         queryClient.invalidateQueries('groups');
-        toast({ title: 'Groupe supprimé', status: 'info', duration: 3000 });
+        toast({ title: t('admin.groupDeleted'), status: 'info', duration: 3000 });
       },
       onError: (err) => {
-        toast({ title: 'Erreur', description: JSON.stringify(err.response?.data || 'Erreur'), status: 'error', duration: 3000 });
+        toast({ title: t('common.error'), description: JSON.stringify(err.response?.data || t('common.error')), status: 'error', duration: 3000 });
       },
     }
   );
@@ -134,9 +136,9 @@ const GroupManagement = () => {
       queryClient.invalidateQueries(['group-detail', selectedGroup.id]);
       queryClient.invalidateQueries('groups');
       setSelectedUserId('');
-      toast({ title: 'Membre ajouté', status: 'success', duration: 2000 });
+      toast({ title: t('admin.memberAdded'), status: 'success', duration: 2000 });
     } catch (err) {
-      toast({ title: 'Erreur', status: 'error', duration: 2000 });
+      toast({ title: t('common.error'), status: 'error', duration: 2000 });
     }
   };
 
@@ -146,9 +148,9 @@ const GroupManagement = () => {
       await axiosInstance.post(`/groups/${selectedGroup.id}/remove_member/`, { user_id: userId });
       queryClient.invalidateQueries(['group-detail', selectedGroup.id]);
       queryClient.invalidateQueries('groups');
-      toast({ title: 'Membre retiré', status: 'info', duration: 2000 });
+      toast({ title: t('admin.memberRemoved'), status: 'info', duration: 2000 });
     } catch (err) {
-      toast({ title: 'Erreur', status: 'error', duration: 2000 });
+      toast({ title: t('common.error'), status: 'error', duration: 2000 });
     }
   };
 
@@ -175,20 +177,20 @@ const GroupManagement = () => {
   return (
     <Box p={8}>
       <HStack justify="space-between" mb={6}>
-        <Heading size="lg">Gestion des groupes</Heading>
+        <Heading size="lg">{t('admin.groupManagement')}</Heading>
         <Button leftIcon={<FiPlus />} colorScheme="blue" onClick={() => handleOpen()}>
-          Nouveau groupe
+          {t('admin.newGroup')}
         </Button>
       </HStack>
 
       <Table variant="simple">
         <Thead>
           <Tr>
-            <Th>Nom</Th>
-            <Th>Entreprise</Th>
-            <Th>Membres</Th>
-            <Th>Créé par</Th>
-            <Th>Actions</Th>
+            <Th>{t('admin.column.name')}</Th>
+            <Th>{t('admin.column.company')}</Th>
+            <Th>{t('admin.column.members')}</Th>
+            <Th>{t('admin.column.createdBy')}</Th>
+            <Th>{t('admin.column.actions')}</Th>
           </Tr>
         </Thead>
         <Tbody>
@@ -197,14 +199,14 @@ const GroupManagement = () => {
               <Td fontWeight="600">{g.name}</Td>
               <Td>{g.company_name}</Td>
               <Td>
-                <Badge colorScheme="blue">{g.members_count} membres</Badge>
+                <Badge colorScheme="blue">{g.members_count} {t('admin.membersCount')}</Badge>
               </Td>
               <Td>{g.created_by_name || '-'}</Td>
               <Td>
                 <HStack spacing={2}>
-                  <IconButton size="sm" icon={<FiUsers />} onClick={() => handleManageMembers(g)} aria-label="Membres" title="Gérer les membres" />
-                  <IconButton size="sm" icon={<FiEdit2 />} onClick={() => handleOpen(g)} aria-label="Modifier" />
-                  <IconButton size="sm" icon={<FiTrash2 />} colorScheme="red" onClick={() => deleteMutation.mutate(g.id)} aria-label="Supprimer" />
+                  <IconButton size="sm" icon={<FiUsers />} onClick={() => handleManageMembers(g)} aria-label={t('admin.column.members')} title={t('admin.manageMembers')} />
+                  <IconButton size="sm" icon={<FiEdit2 />} onClick={() => handleOpen(g)} aria-label={t('common.edit')} />
+                  <IconButton size="sm" icon={<FiTrash2 />} colorScheme="red" onClick={() => deleteMutation.mutate(g.id)} aria-label={t('common.delete')} />
                 </HStack>
               </Td>
             </Tr>
@@ -216,24 +218,24 @@ const GroupManagement = () => {
       <Modal isOpen={isOpen} onClose={handleClose} size="lg">
         <ModalOverlay />
         <ModalContent>
-          <ModalHeader>{editingGroup ? 'Modifier' : 'Créer'} un groupe</ModalHeader>
+          <ModalHeader>{editingGroup ? t('admin.editGroup') : t('admin.createGroup')}</ModalHeader>
           <ModalCloseButton />
           <ModalBody>
             <FormControl mb={4} isRequired>
-              <FormLabel>Nom</FormLabel>
-              <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Nom du groupe" />
+              <FormLabel>{t('admin.column.name')}</FormLabel>
+              <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={t('admin.groupName')} />
             </FormControl>
             <FormControl mb={4}>
-              <FormLabel>Description</FormLabel>
+              <FormLabel>{t('admin.groupDescription')}</FormLabel>
               <Textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
             </FormControl>
             <FormControl mb={4} isRequired>
-              <FormLabel>Entreprise{!isSuperAdmin ? '' : ' *'}</FormLabel>
+              <FormLabel>{t('admin.column.company')}{!isSuperAdmin ? '' : ' *'}</FormLabel>
               {isSuperAdmin ? (
                 <Select
                   value={form.company}
                   onChange={(e) => setForm({ ...form, company: e.target.value })}
-                  placeholder="Sélectionner une entreprise"
+                  placeholder={t('admin.selectCompany')}
                 >
                   {companyList.map((c) => (
                     <option key={c.id} value={c.id}>{c.name}</option>
@@ -249,12 +251,12 @@ const GroupManagement = () => {
             </FormControl>
             {!editingGroup && (
               <FormControl mb={4}>
-                <FormLabel>Membres initiaux</FormLabel>
+                <FormLabel>{t('admin.initialMembers')}</FormLabel>
                 <HStack mb={2}>
                   <Select
                     value={selectedUserId}
                     onChange={(e) => setSelectedUserId(e.target.value)}
-                    placeholder="Sélectionner un utilisateur"
+                    placeholder={t('admin.selectUser')}
                     flex={1}
                   >
                     {userList
@@ -263,7 +265,7 @@ const GroupManagement = () => {
                         <option key={u.id} value={u.id}>{u.username} ({u.email})</option>
                       ))}
                   </Select>
-                  <Button size="sm" onClick={addMemberToForm} colorScheme="blue">Ajouter</Button>
+                  <Button size="sm" onClick={addMemberToForm} colorScheme="blue">{t('common.add')}</Button>
                 </HStack>
                 {form.member_ids.length > 0 && (
                   <Wrap>
@@ -272,7 +274,7 @@ const GroupManagement = () => {
                       return (
                         <WrapItem key={id}>
                           <Tag size="md" colorScheme="blue" borderRadius="full">
-                            <TagLabel>{u ? u.username : `User #${id}`}</TagLabel>
+                            <TagLabel>{u ? u.username : `${t('admin.roles.user')} #${id}`}</TagLabel>
                             <TagCloseButton onClick={() => removeMemberFromForm(id)} />
                           </Tag>
                         </WrapItem>
@@ -284,9 +286,9 @@ const GroupManagement = () => {
             )}
           </ModalBody>
           <ModalFooter>
-            <Button variant="ghost" mr={3} onClick={handleClose}>Annuler</Button>
+            <Button variant="ghost" mr={3} onClick={handleClose}>{t('common.cancel')}</Button>
             <Button colorScheme="blue" onClick={handleSubmit} isLoading={createMutation.isLoading || updateMutation.isLoading}>
-              {editingGroup ? 'Mettre à jour' : 'Créer'}
+              {editingGroup ? t('common.update') : t('common.create')}
             </Button>
           </ModalFooter>
         </ModalContent>
@@ -296,28 +298,28 @@ const GroupManagement = () => {
       <Modal isOpen={isMembersOpen} onClose={onMembersClose} size="lg">
         <ModalOverlay />
         <ModalContent>
-          <ModalHeader>Membres de {selectedGroup?.name}</ModalHeader>
+          <ModalHeader>{t('admin.membersOf')} {selectedGroup?.name}</ModalHeader>
           <ModalCloseButton />
           <ModalBody>
             <FormControl mb={4}>
-              <FormLabel>Ajouter un membre</FormLabel>
+              <FormLabel>{t('admin.addMember')}</FormLabel>
               <HStack>
                 <Select
                   value={selectedUserId}
                   onChange={(e) => setSelectedUserId(e.target.value)}
-                  placeholder="Sélectionner un utilisateur"
+                  placeholder={t('admin.selectUser')}
                   flex={1}
                 >
                   {availableUsersForModal.map((u) => (
                     <option key={u.id} value={u.id}>{u.username} ({u.email})</option>
                   ))}
                 </Select>
-                <Button size="sm" colorScheme="blue" onClick={handleAddMember}>Ajouter</Button>
+                <Button size="sm" colorScheme="blue" onClick={handleAddMember}>{t('common.add')}</Button>
               </HStack>
             </FormControl>
-            <Text fontWeight="600" mb={2}>Membres actuels ({currentMembers.length})</Text>
+            <Text fontWeight="600" mb={2}>{t('admin.currentMembers')} ({currentMembers.length})</Text>
             {currentMembers.length === 0 ? (
-              <Text color="gray.500" fontSize="sm">Aucun membre dans ce groupe</Text>
+              <Text color="gray.500" fontSize="sm">{t('admin.noMembers')}</Text>
             ) : (
               <Wrap>
                 {currentMembers.map((m) => (
@@ -332,7 +334,7 @@ const GroupManagement = () => {
             )}
           </ModalBody>
           <ModalFooter>
-            <Button onClick={onMembersClose}>Fermer</Button>
+            <Button onClick={onMembersClose}>{t('common.close')}</Button>
           </ModalFooter>
         </ModalContent>
       </Modal>
