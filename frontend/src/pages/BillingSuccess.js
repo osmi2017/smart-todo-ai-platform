@@ -1,5 +1,5 @@
-import React, { useEffect } from 'react';
-import { Link as RouterLink } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link as RouterLink, useLocation } from 'react-router-dom';
 import {
   Box,
   Button,
@@ -8,20 +8,57 @@ import {
   Center,
   HStack,
   Icon,
+  Spinner,
   Text,
   VStack,
 } from '@chakra-ui/react';
 import { FiCheckCircle } from 'react-icons/fi';
 import { useQueryClient } from 'react-query';
 import { useTranslation } from 'react-i18next';
+import { useBillingService } from '../services/billingService';
 
 const BillingSuccess = () => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const location = useLocation();
+  const billingService = useBillingService();
+  const billingServiceRef = useRef(billingService);
+  billingServiceRef.current = billingService;
+
+  const sessionId = new URLSearchParams(location.search).get('session_id');
+  const [isConfirming, setIsConfirming] = useState(Boolean(sessionId));
+  const [confirmError, setConfirmError] = useState(false);
 
   useEffect(() => {
-    queryClient.invalidateQueries('billing-subscription');
-  }, [queryClient]);
+    let cancelled = false;
+
+    const refresh = async () => {
+      if (sessionId) {
+        try {
+          const subscription = await billingServiceRef.current.confirmCheckout(
+            sessionId
+          );
+          if (!cancelled) {
+            queryClient.setQueryData('billing-subscription', subscription);
+          }
+        } catch (error) {
+          if (!cancelled) {
+            setConfirmError(true);
+          }
+        }
+      }
+
+      await queryClient.invalidateQueries('billing-subscription');
+      if (!cancelled) {
+        setIsConfirming(false);
+      }
+    };
+
+    refresh();
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId, queryClient]);
 
   return (
     <Box p={{ base: 4, md: 8 }}>
@@ -33,7 +70,15 @@ const BillingSuccess = () => {
               <Text fontSize="2xl" fontWeight="700">
                 {t('billing.successTitle')}
               </Text>
-              <Text color="gray.500">{t('billing.successMessage')}</Text>
+              <Text color="gray.500">
+                {isConfirming ? t('billing.confirming') : t('billing.successMessage')}
+              </Text>
+              {isConfirming && <Spinner color="brand.500" />}
+              {confirmError && (
+                <Text color="orange.500" fontSize="sm">
+                  {t('billing.confirmError')}
+                </Text>
+              )}
               <HStack spacing={3} pt={2}>
                 <Button as={RouterLink} to="/billing" colorScheme="brand">
                   {t('billing.backToBilling')}

@@ -22,6 +22,8 @@ export default function Users() {
   const [form, setForm] = useState({ username: '', email: '', first_name: '', last_name: '', role: 'user', password: '' });
   const [company, setCompany] = useState(isSuperAdmin ? null : undefined);
   const [fieldErrors, setFieldErrors] = useState({});
+  const [approvalRoles, setApprovalRoles] = useState({});
+  const pendingFetch = useFetch(useCallback(() => userService.pending(), []));
 
   const create = useMutation(
     () => {
@@ -55,6 +57,22 @@ export default function Users() {
   };
 
   const set = (key) => (value) => setForm((f) => ({ ...f, [key]: value }));
+
+  const handleApproval = async (u, role) => {
+    try {
+      if (role) {
+        await userService.approve(u.id, role);
+        Alert.alert('Succès', 'Utilisateur approuvé.');
+      } else {
+        await userService.reject(u.id);
+        Alert.alert('Succès', 'Demande refusée.');
+      }
+      pendingFetch.reload();
+      reload();
+    } catch {
+      Alert.alert('Erreur', 'Action impossible.');
+    }
+  };
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -115,6 +133,39 @@ export default function Users() {
           />
         ) : (
           <>
+            {(pendingFetch.data || []).length > 0 ? (
+              <Card style={[styles.card, styles.pendingCard]}>
+                <Text style={styles.formTitle}>Demandes d'accès en attente</Text>
+                <Text style={styles.email}>Choisissez le rôle à accorder à chaque utilisateur.</Text>
+                {(pendingFetch.data || []).map((u) => (
+                  <View key={u.id} style={styles.pendingRow}>
+                    <View style={styles.info}>
+                      <Text style={styles.name}>{u.username}</Text>
+                      <Text style={styles.email}>{u.email || '—'}</Text>
+                    </View>
+                    <Select
+                      label="Rôle à accorder"
+                      value={approvalRoles[u.id] || 'user'}
+                      options={ROLE_OPTIONS.filter((o) => o.value !== 'superadmin' || isSuperAdmin)}
+                      onChange={(role) => setApprovalRoles((prev) => ({ ...prev, [u.id]: role }))}
+                    />
+                    <View style={styles.row}>
+                      <Button
+                        title="Approuver"
+                        size="sm"
+                        onPress={() => handleApproval(u, approvalRoles[u.id] || 'user')}
+                      />
+                      <Button
+                        title="Refuser"
+                        size="sm"
+                        variant="danger"
+                        onPress={() => handleApproval(u, null)}
+                      />
+                    </View>
+                  </View>
+                ))}
+              </Card>
+            ) : null}
             <View style={styles.toolbar}>
               <Text style={styles.count}>{(data || []).length} utilisateur(s)</Text>
               <Button variant="secondary" title="+ Ajouter" size="sm" onPress={() => setShowForm((s) => !s)} />
@@ -149,7 +200,9 @@ const styles = StyleSheet.create({
   toolbar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
   count: { color: THEME.colors.text.secondary },
   card: { padding: 14 },
-  row: { flexDirection: 'row', alignItems: 'center' },
+  pendingCard: { marginBottom: 16, borderColor: THEME.colors.brand[300] },
+  pendingRow: { paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: THEME.colors.border },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   info: { flex: 1, marginLeft: 12 },
   name: { fontWeight: '700', fontSize: THEME.text.md },
   email: { color: THEME.colors.text.muted, fontSize: THEME.text.xs, marginTop: 2 },

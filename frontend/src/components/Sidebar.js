@@ -49,7 +49,7 @@ import { useAuth } from '../context/AuthContext';
 import { useQuery } from 'react-query';
 import { useTaskService } from '../services/taskService';
 import { useProjectService } from '../services/projectService';
-import { useSubscription } from '../hooks/useSubscription';
+import { useSubscriptionAccess } from '../hooks/useSubscriptionAccess';
 
 const Sidebar = ({ collapsed, onToggle, isMobile, isOpen, onClose }) => {
   const location = useLocation();
@@ -57,9 +57,7 @@ const Sidebar = ({ collapsed, onToggle, isMobile, isOpen, onClose }) => {
   const { user, isAdmin, isSuperAdmin, company } = useAuth();
   const taskService = useTaskService();
   const projectService = useProjectService();
-  const { data: subscription, isLoading: isSubscriptionLoading } = useSubscription();
-  const hasSubscription = Boolean(subscription?.plan);
-  const isMenuLocked = !isSubscriptionLoading && !hasSubscription;
+  const { isLoading: isSubscriptionLoading, isLocked: isMenuLocked } = useSubscriptionAccess();
   const bgColor = useColorModeValue('white', 'gray.900');
   const borderColor = useColorModeValue('gray.100', 'gray.800');
   const hoverBg = useColorModeValue('gray.50', 'gray.800');
@@ -68,17 +66,19 @@ const Sidebar = ({ collapsed, onToggle, isMobile, isOpen, onClose }) => {
   const textColor = useColorModeValue('gray.600', 'gray.300');
   const mutedColor = useColorModeValue('gray.400', 'gray.500');
 
+  const canLoadWorkspaceData = !isMenuLocked && !isSubscriptionLoading;
+
   const { data: tasks } = useQuery(
     'sidebar-task-count',
     () => taskService.getTasks(),
-    { staleTime: 2 * 60 * 1000 }
+    { staleTime: 2 * 60 * 1000, enabled: canLoadWorkspaceData }
   );
   const taskCount = Array.isArray(tasks) ? tasks.length : (tasks?.results?.length || 0);
 
   const { data: projects } = useQuery(
     'sidebar-project-count',
     () => projectService.getProjects(),
-    { staleTime: 2 * 60 * 1000 }
+    { staleTime: 2 * 60 * 1000, enabled: canLoadWorkspaceData }
   );
   const projectCount = Array.isArray(projects) ? projects.length : (projects?.results?.length || 0);
 
@@ -98,7 +98,7 @@ const Sidebar = ({ collapsed, onToggle, isMobile, isOpen, onClose }) => {
     { path: '/files', name: t('sidebar.files'), icon: FiHardDrive },
     { path: '/missions', name: t('sidebar.missions'), icon: FiMap },
     { path: '/analytics', name: t('sidebar.analytics'), icon: FiBarChart2 },
-    { path: '/billing', name: t('sidebar.billing'), icon: FiCreditCard },
+    ...(isSuperAdmin ? [] : [{ path: '/billing', name: t('sidebar.billing'), icon: FiCreditCard }]),
     { path: '/parc', name: t('sidebar.parc'), icon: FiTruck, isParent: true },
     { path: '/parc/vehicles', name: t('sidebar.parcVehicles'), icon: FiTruck, nested: true, parent: '/parc' },
     { path: '/parc/maintenance', name: t('sidebar.parcMaintenance'), icon: FiTool, nested: true, parent: '/parc' },

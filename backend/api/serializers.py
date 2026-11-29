@@ -1,7 +1,9 @@
 from rest_framework import serializers
 from django.contrib.auth import authenticate
 from django.db import models
+from django.utils.text import slugify
 from .models import User, Project, Milestone, Task, ActivityLog, Comment, Company, CompanyGroup, File, FileShare, Notification, StorageNotification
+from .billing import start_free_trial
 import jwt
 from django.conf import settings
 from datetime import datetime
@@ -103,8 +105,10 @@ class UserSerializer(serializers.ModelSerializer):
         model = User
         fields = ('id', 'username', 'email', 'first_name', 'last_name', 'role',
                   'company', 'company_detail', 'groups',
+                  'approval_status', 'reviewed_by', 'reviewed_at',
                   'avatar', 'bio', 'phone', 'avg_completion_time', 'delay_rate', 'date_joined')
-        read_only_fields = ('id', 'avg_completion_time', 'delay_rate', 'date_joined')
+        read_only_fields = ('id', 'approval_status', 'reviewed_by', 'reviewed_at',
+                            'avg_completion_time', 'delay_rate', 'date_joined')
 
     def get_groups(self, obj):
         return list(obj.company_groups.values_list('id', flat=True))
@@ -113,19 +117,74 @@ class UserSerializer(serializers.ModelSerializer):
 class UserRegisterSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, style={'input_type': 'password'})
     password2 = serializers.CharField(write_only=True, style={'input_type': 'password'}, label="Confirmer mot de passe")
-    
+    company_id = serializers.IntegerField(write_only=True, required=False, allow_null=True)
+    company_name = serializers.CharField(write_only=True, required=False, allow_blank=True, max_length=200)
+    company_description = serializers.CharField(write_only=True, required=False, allow_blank=True)
+
     class Meta:
         model = User
-        fields = ('id', 'username', 'email', 'password', 'password2', 'first_name', 'last_name')
-    
+        fields = (
+            'id', 'username', 'email', 'password', 'password2', 'first_name', 'last_name',
+            'company_id', 'company_name', 'company_description',
+        )
+
     def validate(self, data):
         if data['password'] != data['password2']:
             raise serializers.ValidationError("Les mots de passe ne correspondent pas")
+
+        company_id = data.get('company_id')
+        company_name = (data.get('company_name') or '').strip()
+        if bool(company_id) == bool(company_name):
+            raise serializers.ValidationError({
+                'company_name': 'Indiquez soit une entreprise existante (company_id), soit un nom pour en créer une.'
+            })
+
+        if company_id:
+            company = Company.objects.filter(id=company_id, is_active=True).first()
+            if not company:
+                raise serializers.ValidationError({'company_id': 'Entreprise introuvable ou inactive.'})
+            data['company'] = company
+        else:
+            if Company.objects.filter(name__iexact=company_name).exists():
+                raise serializers.ValidationError({
+                    'company_name': 'Une entreprise avec ce nom existe déjà. Sélectionnez-la plutôt.'
+                })
+            data['new_company_name'] = company_name
+
         return data
-    
+
     def create(self, validated_data):
         validated_data.pop('password2')
         password = validated_data.pop('password')
+        validated_data.pop('company_id', None)
+        validated_data.pop('company_name', None)
+        company_name = validated_data.pop('new_company_name', None)
+        description = (validated_data.pop('company_description', '') or '').strip()
+
+        if company_name:
+            base_slug = slugify(company_name)[:200] or 'company'
+            slug = base_slug
+            counter = 1
+            while Company.objects.filter(slug=slug).exists():
+                suffix = f'-{counter}'
+                slug = f'{base_slug[:200 - len(suffix)]}{suffix}'
+                counter += 1
+            validated_data['company'] = Company.objects.create(
+                name=company_name,
+                slug=slug,
+                description=description,
+                is_active=True,
+            )
+            # 30 jours d'accès gratuit avant de devoir choisir un plan payant.
+            start_free_trial(validated_data['company'])
+            # Le créateur de l'entreprise en devient l'administrateur.
+            validated_data['role'] = 'admin'
+            validated_data['approval_status'] = 'approved'
+        else:
+            # Rejoindre une entreprise : rôle provisoire, l'admin décidera.
+            validated_data['role'] = 'user'
+            validated_data['approval_status'] = 'pending'
+
         user = User.objects.create_user(**validated_data)
         user.set_password(password)
         user.save()
@@ -141,6 +200,15 @@ class UserLoginSerializer(serializers.Serializer):
         password = data.get('password')
         
         if username and password:
+            candidate = User.objects.filter(username=username).first()
+            if (
+                candidate
+                and candidate.approval_status == 'pending'
+                and candidate.check_password(password)
+            ):
+                raise serializers.ValidationError(
+                    "Votre compte est en attente d'approbation par l'administrateur de l'entreprise."
+                )
             user = authenticate(username=username, password=password)
             if user:
                 if not user.is_active:

@@ -15,10 +15,12 @@ import {
   VStack,
 } from '@chakra-ui/react';
 import { useQuery } from 'react-query';
+import { Link as RouterLink } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../context/AuthContext';
 import { useBillingService } from '../services/billingService';
 import { BILLING_CYCLES, PLANS, getPriceLookupKey } from '../utils/billingPlans';
+import { hasActiveSubscription, isTrialExpired } from '../utils/subscription';
 import PlanCard from '../components/billing/PlanCard';
 import SubscriptionSummary from '../components/billing/SubscriptionSummary';
 
@@ -40,9 +42,42 @@ const Billing = () => {
     refetch,
   } = useQuery('billing-subscription', () => billingService.getSubscription(), {
     retry: 1,
+    enabled: !isSuperAdmin,
   });
 
+  // Les SuperAdmins ont un accès illimité : aucun abonnement ni paiement.
+  if (isSuperAdmin) {
+    return (
+      <Box p={{ base: 4, md: 8 }}>
+        <VStack align="stretch" spacing={6}>
+          <Box>
+            <Heading size="lg">{t('billing.title')}</Heading>
+            <Text color="gray.500" mt={1}>
+              {t('billing.subtitle')}
+            </Text>
+          </Box>
+
+          <Alert status="success" borderRadius="lg">
+            <AlertIcon />
+            <AlertDescription flex="1">
+              <Text fontWeight="600">{t('billing.superAdminFullAccessTitle')}</Text>
+              <Text fontSize="sm" mt={1}>
+                {t('billing.superAdminFullAccess')}
+              </Text>
+            </AlertDescription>
+          </Alert>
+
+          <Button as={RouterLink} to="/dashboard" colorScheme="brand" alignSelf="flex-start">
+            {t('billing.goToDashboard')}
+          </Button>
+        </VStack>
+      </Box>
+    );
+  }
+
   const currentPlanId = subscription?.plan || null;
+  const isSubscriptionMissing = !isLoading && !error && !hasActiveSubscription(subscription);
+  const trialExpired = isTrialExpired(subscription);
 
   const redirectTo = (url) => {
     if (!url) {
@@ -95,6 +130,15 @@ const Billing = () => {
             {t('billing.subtitle')}
           </Text>
         </Box>
+
+        {isSubscriptionMissing && (
+          <Alert status="warning" borderRadius="lg">
+            <AlertIcon />
+            <AlertDescription>
+              {trialExpired ? t('billing.trialExpired') : t('billing.accessRestricted')}
+            </AlertDescription>
+          </Alert>
+        )}
 
         {!canManageBilling && (
           <Alert status="info" borderRadius="lg">

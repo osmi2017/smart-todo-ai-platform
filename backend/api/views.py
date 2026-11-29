@@ -18,7 +18,7 @@ from .serializers import (
     UserSerializer, UserRegisterSerializer, UserLoginSerializer,
     ProjectSerializer, MilestoneSerializer, TaskSerializer, 
     TaskDetailSerializer, ActivityLogSerializer, UserSimpleSerializer,
-    CompanySerializer, CompanyGroupSerializer, CompanyGroupDetailSerializer,
+    CompanySerializer, CompanyMinimalSerializer, CompanyGroupSerializer, CompanyGroupDetailSerializer,
     CompanyGroupMinimalSerializer, NotificationSerializer,
 )
 from .permissions import (
@@ -49,11 +49,21 @@ class AuthViewSet(viewsets.GenericViewSet):
                     actor=user,
                     company=user.company,
                 )
+            message = 'Inscription réussie'
+            if user.approval_status == 'pending':
+                message = "Inscription réussie. Votre compte est en attente d'approbation par l'administrateur de l'entreprise."
             return Response({
                 'user': UserSerializer(user).data,
-                'message': 'Inscription réussie'
+                'approval_status': user.approval_status,
+                'message': message,
             }, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    @action(detail=False, methods=['get'])
+    def companies(self, request):
+        """Liste publique des entreprises activées, pour l'inscription."""
+        companies = Company.objects.filter(is_active=True).order_by('name')
+        return Response(CompanyMinimalSerializer(companies, many=True).data)
 
     @action(detail=False, methods=['get'])
     def users(self, request):
@@ -1072,6 +1082,59 @@ class UserManagementViewSet(viewsets.ModelViewSet):
             actor=request.user,
             company=target_user.company,
         )
+        return Response(UserSerializer(target_user).data)
+
+    @action(detail=False, methods=['get'])
+    def pending(self, request):
+        """Demandes d'accès en attente pour l'entreprise de l'administrateur."""
+        pending_users = self.get_queryset().filter(approval_status='pending')
+        return Response(UserSerializer(pending_users, many=True).data)
+
+    @action(detail=True, methods=['post'])
+    @transaction.atomic
+    def approve(self, request, pk=None):
+        target_user = self.get_object()
+        if target_user.approval_status != 'pending':
+            return Response(
+                {'error': "Ce compte n'est pas en attente d'approbation."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        new_role = request.data.get('role')
+        allowed_roles = ('superadmin', 'admin', 'user') if request.user.role == 'superadmin' else ('admin', 'user')
+        if new_role not in allowed_roles:
+            return Response({'error': 'Role invalide'}, status=status.HTTP_400_BAD_REQUEST)
+
+        previous_role = target_user.role
+        target_user.role = new_role
+        target_user.approval_status = 'approved'
+        target_user.reviewed_by = request.user
+        target_user.reviewed_at = timezone.now()
+        target_user.is_active = True
+        target_user.save()
+        emit_event(
+            EventTypes.USER_ROLE_CHANGED,
+            'user',
+            target_user.id,
+            {'user_id': target_user.id, 'previous_role': previous_role, 'new_role': new_role, 'approved': True},
+            actor=request.user,
+            company=target_user.company,
+        )
+        return Response(UserSerializer(target_user).data)
+
+    @action(detail=True, methods=['post'])
+    @transaction.atomic
+    def reject(self, request, pk=None):
+        target_user = self.get_object()
+        if target_user.approval_status != 'pending':
+            return Response(
+                {'error': "Ce compte n'est pas en attente d'approbation."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        target_user.approval_status = 'rejected'
+        target_user.reviewed_by = request.user
+        target_user.reviewed_at = timezone.now()
+        target_user.is_active = False
+        target_user.save()
         return Response(UserSerializer(target_user).data)
 
 

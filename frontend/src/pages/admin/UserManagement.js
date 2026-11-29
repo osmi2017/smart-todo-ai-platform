@@ -6,7 +6,7 @@ import {
   Input, Select, useToast, IconButton, HStack, Spinner, Alert, AlertIcon,
   Text, Tag, TagLabel, TagCloseButton, Wrap, WrapItem,
 } from '@chakra-ui/react';
-import { FiPlus, FiEdit2, FiTrash2, FiShield } from 'react-icons/fi';
+import { FiPlus, FiEdit2, FiTrash2, FiShield, FiCheck, FiX } from 'react-icons/fi';
 import { useQuery, useMutation, useQueryClient } from 'react-query';
 import { useTranslation } from 'react-i18next';
 import { useCrudService } from '../../utils/createCrudService';
@@ -23,6 +23,7 @@ const UserManagement = () => {
     username: '', email: '', first_name: '', last_name: '', role: 'user', password: '', company: '', group_ids: [],
   });
   const [selectedGroupId, setSelectedGroupId] = useState('');
+  const [approvalRoles, setApprovalRoles] = useState({});
   const userService = useCrudService('/users', { resourceName: 'utilisateurs' });
   const companyService = useCrudService('/companies', { resourceName: 'entreprises' });
   const groupService = useCrudService('/groups', { resourceName: 'groupes' });
@@ -40,6 +41,41 @@ const UserManagement = () => {
   const { data: users = [], isLoading, error } = useQuery(
     'managed-users',
     () => userService.getAll(),
+  );
+
+  const { data: pendingUsers = [] } = useQuery(
+    'pending-users',
+    () => axiosInstance.get('/users/pending/').then((res) => res.data),
+    { refetchOnWindowFocus: false }
+  );
+  const pendingList = Array.isArray(pendingUsers) ? pendingUsers : pendingUsers.results || [];
+
+  const approveMutation = useMutation(
+    ({ id, role }) => axiosInstance.post(`/users/${id}/approve/`, { role }),
+    {
+      onSuccess: () => {
+        queryClient.invalidateQueries('pending-users');
+        queryClient.invalidateQueries('managed-users');
+        toast({ title: t('admin.userApproved'), status: 'success', duration: 3000 });
+      },
+      onError: (err) => {
+        toast({ title: t('common.error'), description: JSON.stringify(err.response?.data || t('common.error')), status: 'error', duration: 3000 });
+      },
+    }
+  );
+
+  const rejectMutation = useMutation(
+    (id) => axiosInstance.post(`/users/${id}/reject/`, {}),
+    {
+      onSuccess: () => {
+        queryClient.invalidateQueries('pending-users');
+        queryClient.invalidateQueries('managed-users');
+        toast({ title: t('admin.userRejected'), status: 'info', duration: 3000 });
+      },
+      onError: (err) => {
+        toast({ title: t('common.error'), description: JSON.stringify(err.response?.data || t('common.error')), status: 'error', duration: 3000 });
+      },
+    }
   );
 
   const createMutation = useMutation(
@@ -177,6 +213,66 @@ const UserManagement = () => {
         </Button>
       </HStack>
 
+      {pendingList.length > 0 && (
+        <Box mb={8} p={5} borderWidth="1px" borderColor="orange.200" borderRadius="lg" bg="orange.50">
+          <Heading size="md" mb={1}>{t('admin.pendingApprovals')}</Heading>
+          <Text fontSize="sm" color="gray.600" mb={4}>{t('admin.pendingApprovalsDesc')}</Text>
+          <Table variant="simple" size="sm">
+            <Thead>
+              <Tr>
+                <Th>{t('admin.username')}</Th>
+                <Th>{t('admin.column.email')}</Th>
+                <Th>{t('admin.column.company')}</Th>
+                <Th>{t('admin.column.role')}</Th>
+                <Th>{t('admin.column.actions')}</Th>
+              </Tr>
+            </Thead>
+            <Tbody>
+              {pendingList.map((u) => (
+                <Tr key={u.id}>
+                  <Td fontWeight="600">{u.username}</Td>
+                  <Td>{u.email}</Td>
+                  <Td>{u.company_detail?.name || '-'}</Td>
+                  <Td>
+                    <Select
+                      size="sm"
+                      value={approvalRoles[u.id] || 'user'}
+                      onChange={(e) => setApprovalRoles((prev) => ({ ...prev, [u.id]: e.target.value }))}
+                    >
+                      <option value="user">{t('admin.roles.user')}</option>
+                      <option value="admin">{t('admin.roles.admin')}</option>
+                    </Select>
+                  </Td>
+                  <Td>
+                    <HStack spacing={2}>
+                      <Button
+                        size="sm"
+                        colorScheme="green"
+                        leftIcon={<FiCheck />}
+                        isLoading={approveMutation.isLoading && approveMutation.variables?.id === u.id}
+                        onClick={() => approveMutation.mutate({ id: u.id, role: approvalRoles[u.id] || 'user' })}
+                      >
+                        {t('admin.approve')}
+                      </Button>
+                      <Button
+                        size="sm"
+                        colorScheme="red"
+                        variant="outline"
+                        leftIcon={<FiX />}
+                        isLoading={rejectMutation.isLoading && rejectMutation.variables === u.id}
+                        onClick={() => rejectMutation.mutate(u.id)}
+                      >
+                        {t('admin.reject')}
+                      </Button>
+                    </HStack>
+                  </Td>
+                </Tr>
+              ))}
+            </Tbody>
+          </Table>
+        </Box>
+      )}
+
       <Table variant="simple">
         <Thead>
           <Tr>
@@ -197,7 +293,16 @@ const UserManagement = () => {
               <Td>{u.email}</Td>
               <Td>{u.phone || '-'}</Td>
               <Td>{u.first_name} {u.last_name}</Td>
-              <Td>{getRoleBadge(u.role)}</Td>
+              <Td>
+                <HStack spacing={1}>
+                  {getRoleBadge(u.role)}
+                  {u.approval_status !== 'approved' && (
+                    <Badge colorScheme={u.approval_status === 'pending' ? 'orange' : 'red'}>
+                      {t(`admin.status.${u.approval_status}`, { defaultValue: u.approval_status })}
+                    </Badge>
+                  )}
+                </HStack>
+              </Td>
               <Td>{u.company_detail?.name || '-'}</Td>
               <Td>
                 {u.groups && u.groups.length > 0 ? (

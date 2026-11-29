@@ -102,6 +102,62 @@ Chaque service dispose aussi de son propre `.env.example` local (`ml-service/.en
 
 > ⚠️ Avec Docker, `docker-compose.yml` charge automatiquement `.env` (via `env_file`) pour tous les services. Seuls les noms d'hôtes internes au réseau Docker (`postgres`, `redis`, `kafka`, `ml-service`) sont surchargés directement dans `docker-compose.yml` — inutile de les dupliquer dans `.env`.
 
+### 💳 Abonnements Stripe (mode test)
+
+Les administrateurs d'entreprise peuvent souscrire à un abonnement depuis la
+page **Facturation** (`/billing`). Le backend crée le client Stripe, une session
+Checkout et un portail de facturation ; les webhooks maintiennent l'abonnement
+local à jour (renouvellements, annulations, échecs de paiement). Les
+SuperAdmins conservent un accès illimité et ne paient rien.
+
+**Essai gratuit** : chaque nouvelle entreprise reçoit automatiquement 30 jours
+d'accès complet (`TRIAL_DAYS`, offre `TRIAL_PLAN`, `team` par défaut), sans
+Stripe ni paiement. À l'expiration, l'accès à l'espace de travail est bloqué
+jusqu'au choix d'un plan payant ; la page **Facturation** l'indique.
+
+1. **Clé secrète** : définir `STRIPE_SECRET_KEY=sk_test_...` dans `.env`, ou
+   `STRIPE_SECRET_KEY_FILE=/chemin/vers/cle.txt` pour lire la clé depuis un
+   fichier hors dépôt. Avec Docker, `STRIPE_SECRET_KEY_HOST_FILE` indique le
+   chemin sur la machine hôte : `docker-compose.yml` le monte dans le backend
+   sous `/run/secrets/stripe_secret_key` en lecture seule. ⚠️ Un identifiant de
+   clé (`mk_...`) n'est pas une clé secrète : Stripe refuse l'authentification
+   avec ce format. Les clés live (`sk_live_...` / `rk_live_...`) sont refusées
+   par défaut ; il faut définir `STRIPE_ALLOW_LIVE=True` explicitement pour les
+   autoriser.
+2. **Prices Stripe** : créer six Prices récurrents (3 offres × 2 cycles, en USD
+   pour correspondre aux prix affichés) avec ces `lookup_keys` (ou définir les
+   variables `STRIPE_PRICE_*` correspondantes dans `.env`) :
+
+   | Lookup key | Offre | Cycle |
+   |---|---|---|
+   | `smart_todo_starter_month` / `smart_todo_starter_year` | Starter | mensuel / annuel |
+   | `smart_todo_team_month` / `smart_todo_team_year` | Team | mensuel / annuel |
+   | `smart_todo_business_month` / `smart_todo_business_year` | Business | mensuel / annuel |
+
+3. **Webhook local** (optionnel mais recommandé) :
+
+   ```bash
+   # Alternative : ./scripts/start-stripe-webhook.sh
+   export STRIPE_API_KEY="$(tr -d '\r\n' < /chemin/vers/cle_test.txt)"
+   stripe listen \
+     --forward-to localhost:8000/api/billing/webhook/ \
+     --events checkout.session.completed,customer.subscription.created,customer.subscription.updated,customer.subscription.deleted,invoice.payment_failed
+   # copier le whsec_... affiché dans STRIPE_WEBHOOK_SECRET (`.env`), puis recréer le backend :
+   docker compose up -d backend
+   ```
+
+   Sans webhook, la page de retour `/billing/success?session_id=...` appelle
+   déjà `POST /api/billing/confirm/` pour afficher immédiatement le nouvel
+   abonnement, mais les renouvellements et annulations ne seront pas synchronisés.
+
+4. **Cartes de test** : `4242 4242 4242 4242` (succès) et
+   `4000 0000 0000 0002` (paiement refusé), avec une date future et n'importe
+   quel CVC.
+
+Endpoints : `POST /api/billing/checkout/`, `POST /api/billing/portal/`,
+`POST /api/billing/confirm/`, `POST /api/billing/webhook/` (signature vérifiée),
+`GET /api/billing/subscription/`.
+
 ## 🚀 Démarrage Rapide
 
 ### Avec Docker (recommandé — un seul service Docker par composant)

@@ -104,8 +104,19 @@ class User(AbstractUser):
         ('user', 'User'),
     )
     
+    APPROVAL_CHOICES = (
+        ('approved', 'Approuvé'),
+        ('pending', 'En attente'),
+        ('rejected', 'Refusé'),
+    )
+
     role = models.CharField(max_length=20, choices=ROLE_CHOICES, default='user')
     company = models.ForeignKey(Company, on_delete=models.SET_NULL, null=True, blank=True, related_name='users')
+    approval_status = models.CharField(max_length=10, choices=APPROVAL_CHOICES, default='approved')
+    reviewed_by = models.ForeignKey(
+        'self', on_delete=models.SET_NULL, null=True, blank=True, related_name='reviewed_users'
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
     avatar = models.ImageField(upload_to='avatars/', null=True, blank=True)
     bio = models.TextField(max_length=500, blank=True)
     phone = models.CharField(max_length=50, blank=True, default='')
@@ -1425,6 +1436,8 @@ class Subscription(models.Model):
     stripe_customer_id = models.CharField(max_length=255, blank=True, default='')
     stripe_subscription_id = models.CharField(max_length=255, blank=True, null=True, unique=True)
     current_period_end = models.DateTimeField(null=True, blank=True)
+    trial_start = models.DateTimeField(null=True, blank=True)
+    trial_end = models.DateTimeField(null=True, blank=True)
     cancel_at_period_end = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

@@ -4,6 +4,7 @@ export const authService = {
   login: (username, password) =>
     api.post('/auth/login/', { username, password }).then((r) => r.data),
   register: (data) => api.post('/auth/register/', data).then((r) => r.data),
+  companies: () => api.get('/auth/companies/').then((r) => r.data),
   logout: () => api.post('/auth/logout/').then((r) => r.data),
   me: () => api.get('/auth/me/').then((r) => r.data),
 };
@@ -88,6 +89,9 @@ export const userService = {
   create: (data) => api.post('/users/', data).then((r) => r.data),
   update: (id, data) => api.patch(`/users/${id}/`, data).then((r) => r.data),
   remove: (id) => api.delete(`/users/${id}/`).then((r) => r.data),
+  pending: () => api.get('/users/pending/').then((r) => r.data),
+  approve: (id, role) => api.post(`/users/${id}/approve/`, { role }).then((r) => r.data),
+  reject: (id) => api.post(`/users/${id}/reject/`, {}).then((r) => r.data),
 };
 
 export const companyService = {

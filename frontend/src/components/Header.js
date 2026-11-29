@@ -41,6 +41,7 @@ import { useNavigate, Link as RouterLink } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { setUserLanguage } from '../i18n';
 import { useAuth } from '../context/AuthContext';
+import { useSubscriptionAccess } from '../hooks/useSubscriptionAccess';
 import NotificationBell from './NotificationBell';
 import Sidebar from './Sidebar';
 import GlobalSearch from './GlobalSearch';
@@ -50,6 +51,7 @@ const Header = ({ onMobileMenuToggle, isMobile }) => {
   const navigate = useNavigate();
   const { t, i18n } = useTranslation();
   const { user, logout } = useAuth();
+  const { isLocked: isSubscriptionLocked } = useSubscriptionAccess();
   const bgColor = useColorModeValue('white', 'gray.900');
   const borderColor = useColorModeValue('gray.100', 'gray.800');
   const { isOpen, onOpen, onClose } = useDisclosure();
@@ -92,7 +94,7 @@ const Header = ({ onMobileMenuToggle, isMobile }) => {
                 aria-label="Open menu"
               />
             )}
-            <GlobalSearch />
+            {!isSubscriptionLocked && <GlobalSearch />}
           </HStack>
 
           <HStack spacing={{ base: 1, md: 3 }}>
@@ -105,36 +107,38 @@ const Header = ({ onMobileMenuToggle, isMobile }) => {
               />
             )}
 
-            <Box data-onboard="quickcreate">
-              <Menu>
-                <MenuButton
-                  as={IconButton}
-                  icon={<FiPlus />}
-                  variant="solid"
-                  colorScheme="blue"
-                  size="sm"
-                  borderRadius="xl"
-                  aria-label={t('quickCreate.title')}
-                />
-                <MenuList minW="220px" p={2}>
-                  <Box px={3} py={1} fontSize="xs" fontWeight="600" color="gray.400" textTransform="uppercase" letterSpacing="wide">
-                    {t('quickCreate.title')}
-                  </Box>
-                  <MenuItem as={RouterLink} to="/projects?new=1" icon={<FiFolder />} borderRadius="lg">
-                    {t('quickCreate.project')}
-                  </MenuItem>
-                  <MenuItem as={RouterLink} to="/tasks/create" icon={<FiCheckSquare />} borderRadius="lg">
-                    {t('quickCreate.task')}
-                  </MenuItem>
-                  <MenuItem as={RouterLink} to="/meetings/create" icon={<FiMic />} borderRadius="lg">
-                    {t('quickCreate.meeting')}
-                  </MenuItem>
-                  <MenuItem as={RouterLink} to="/missions/create" icon={<FiMap />} borderRadius="lg">
-                    {t('quickCreate.mission')}
-                  </MenuItem>
-                </MenuList>
-              </Menu>
-            </Box>
+            {!isSubscriptionLocked && (
+              <Box data-onboard="quickcreate">
+                <Menu>
+                  <MenuButton
+                    as={IconButton}
+                    icon={<FiPlus />}
+                    variant="solid"
+                    colorScheme="blue"
+                    size="sm"
+                    borderRadius="xl"
+                    aria-label={t('quickCreate.title')}
+                  />
+                  <MenuList minW="220px" p={2}>
+                    <Box px={3} py={1} fontSize="xs" fontWeight="600" color="gray.400" textTransform="uppercase" letterSpacing="wide">
+                      {t('quickCreate.title')}
+                    </Box>
+                    <MenuItem as={RouterLink} to="/projects?new=1" icon={<FiFolder />} borderRadius="lg">
+                      {t('quickCreate.project')}
+                    </MenuItem>
+                    <MenuItem as={RouterLink} to="/tasks/create" icon={<FiCheckSquare />} borderRadius="lg">
+                      {t('quickCreate.task')}
+                    </MenuItem>
+                    <MenuItem as={RouterLink} to="/meetings/create" icon={<FiMic />} borderRadius="lg">
+                      {t('quickCreate.meeting')}
+                    </MenuItem>
+                    <MenuItem as={RouterLink} to="/missions/create" icon={<FiMap />} borderRadius="lg">
+                      {t('quickCreate.mission')}
+                    </MenuItem>
+                  </MenuList>
+                </Menu>
+              </Box>
+            )}
 
             <Menu>
               <MenuButton
@@ -164,7 +168,7 @@ const Header = ({ onMobileMenuToggle, isMobile }) => {
               </MenuList>
             </Menu>
 
-            <NotificationBell />
+            {!isSubscriptionLocked && <NotificationBell />}
 
             <Box data-onboard="help">
               <IconButton

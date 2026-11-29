@@ -127,11 +127,12 @@ export const AuthProvider = ({ children }) => {
   try {
     const response = await axios.post(`${API_URL}/auth/register/`, userData);
     
+    const isPending = response.data?.approval_status === 'pending';
     toast({
-      title: 'Inscription réussie',
-      description: 'Vous pouvez maintenant vous connecter',
-      status: 'success',
-      duration: 3000,
+      title: isPending ? 'Compte en attente d’approbation' : 'Inscription réussie',
+      description: response.data?.message || 'Vous pouvez maintenant vous connecter',
+      status: isPending ? 'info' : 'success',
+      duration: isPending ? 6000 : 3000,
     });
     
     return { success: true, data: response.data };

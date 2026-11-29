@@ -32,6 +32,18 @@ export const useBillingService = () => {
     return response.data;
   };
 
+  const confirmCheckout = async (sessionId) => {
+    if (isBillingMockEnabled()) {
+      await wait(MOCK_DELAY);
+      return MOCK_SUBSCRIPTION;
+    }
+
+    const response = await axiosInstance.post('/billing/confirm/', {
+      session_id: sessionId,
+    });
+    return response.data;
+  };
+
   const createPortalSession = async () => {
     if (isBillingMockEnabled()) {
       await wait(MOCK_DELAY);
@@ -60,6 +72,7 @@ export const useBillingService = () => {
   };
 
   return {
+    confirmCheckout,
     createCheckoutSession,
     createPortalSession,
     getSubscription,

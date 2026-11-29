@@ -15,6 +15,7 @@ celery==5.3.4
 redis==5.0.1
 confluent-kafka==2.8.2
 django-filter==23.5
+stripe==17.1.0
 drf-yasg==1.21.7
 gunicorn==21.2.0
 whitenoise==6.6.0

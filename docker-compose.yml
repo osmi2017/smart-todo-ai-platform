@@ -86,6 +86,9 @@ services:
       dockerfile: Dockerfile
     container_name: todo_ai_backend
     command: sh -c "python manage.py migrate --noinput && daphne -b 0.0.0.0 -p 8000 core.asgi:application"
+    # Stripe and other secrets are read from the root .env file.
+    env_file:
+      - .env
     ports:
       - "8000:8000"
     environment:
@@ -119,6 +122,8 @@ services:
       start_period: 20s
     volumes:
       - ./backend:/app
+      # Stripe test key stored outside the repository, mounted read-only.
+      - ${STRIPE_SECRET_KEY_HOST_FILE:-/home/soro/Documents/stripe.txt}:/run/secrets/stripe_secret_key:ro
     networks:
       - todo_ai_network
 

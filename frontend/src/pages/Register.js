@@ -20,17 +20,23 @@ import {
   Icon,
   HStack,
   VStack,
+  Radio,
+  RadioGroup,
+  Select,
   useBreakpointValue,
 } from '@chakra-ui/react';
 import { FiEye, FiEyeOff, FiCpu, FiZap, FiShield, FiCheckCircle } from 'react-icons/fi';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
+import { useQuery } from 'react-query';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../context/AuthContext';
+import { getPublicCompanies } from '../services/companyService';
 
 const Register = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [companyMode, setCompanyMode] = useState('create');
   const [formData, setFormData] = useState({
     username: '',
     email: '',
@@ -38,6 +44,9 @@ const Register = () => {
     password2: '',
     first_name: '',
     last_name: '',
+    company_name: '',
+    company_description: '',
+    company_id: '',
   });
   const [errors, setErrors] = useState({});
 
@@ -45,6 +54,12 @@ const Register = () => {
   const toast = useToast();
   const { register } = useAuth();
   const { t } = useTranslation();
+
+  const { data: companies = [], isLoading: companiesLoading } = useQuery(
+    'public-companies',
+    getPublicCompanies,
+    { staleTime: 5 * 60 * 1000, enabled: companyMode === 'select' }
+  );
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -66,6 +81,11 @@ const Register = () => {
     else if (formData.password !== formData.password2) {
       newErrors.password2 = t('auth.passwordsNoMatch');
     }
+    if (companyMode === 'create') {
+      if (!formData.company_name.trim()) newErrors.company_name = t('auth.companyNameRequired');
+    } else if (!formData.company_id) {
+      newErrors.company_id = t('auth.companySelectRequired');
+    }
     return newErrors;
   };
 
@@ -77,7 +97,15 @@ const Register = () => {
       return;
     }
     setIsLoading(true);
-    const result = await register(formData);
+    const { username, email, password, password2, first_name, last_name } = formData;
+    const payload = { username, email, password, password2, first_name, last_name };
+    if (companyMode === 'create') {
+      payload.company_name = formData.company_name.trim();
+      payload.company_description = formData.company_description.trim();
+    } else {
+      payload.company_id = Number(formData.company_id);
+    }
+    const result = await register(payload);
     if (result.success) {
       toast({
         title: t('auth.registerSuccess'),
@@ -247,6 +275,75 @@ const Register = () => {
                     <FormErrorMessage>{errors.last_name}</FormErrorMessage>
                   </FormControl>
                 </HStack>
+
+                <FormControl>
+                  <FormLabel fontSize="sm" fontWeight="500" color="gray.700">
+                    {t('auth.companySetup')}
+                  </FormLabel>
+                  <RadioGroup value={companyMode} onChange={setCompanyMode}>
+                    <Stack direction={{ base: 'column', sm: 'row' }} spacing={4}>
+                      <Radio value="create" colorScheme="brand">
+                        {t('auth.createCompany')}
+                      </Radio>
+                      <Radio value="select" colorScheme="brand">
+                        {t('auth.selectCompany')}
+                      </Radio>
+                    </Stack>
+                  </RadioGroup>
+                </FormControl>
+
+                {companyMode === 'create' ? (
+                  <>
+                    <FormControl isRequired isInvalid={!!errors.company_name}>
+                      <FormLabel fontSize="sm" fontWeight="500" color="gray.700">
+                        {t('auth.companyName')}
+                      </FormLabel>
+                      <Input
+                        name="company_name"
+                        value={formData.company_name}
+                        onChange={handleChange}
+                        placeholder={t('auth.companyNamePlaceholder')}
+                        {...inputProps}
+                      />
+                      <FormErrorMessage>{errors.company_name}</FormErrorMessage>
+                    </FormControl>
+                    <FormControl>
+                      <FormLabel fontSize="sm" fontWeight="500" color="gray.700">
+                        {t('auth.companyDescription')}
+                      </FormLabel>
+                      <Input
+                        name="company_description"
+                        value={formData.company_description}
+                        onChange={handleChange}
+                        placeholder={t('auth.companyDescriptionPlaceholder')}
+                        {...inputProps}
+                      />
+                    </FormControl>
+                  </>
+                ) : (
+                  <FormControl isRequired isInvalid={!!errors.company_id}>
+                    <FormLabel fontSize="sm" fontWeight="500" color="gray.700">
+                      {t('auth.company')}
+                    </FormLabel>
+                    <Select
+                      name="company_id"
+                      placeholder={companiesLoading ? t('auth.loadingCompanies') : t('auth.selectCompanyPlaceholder')}
+                      value={formData.company_id}
+                      onChange={handleChange}
+                      isDisabled={companiesLoading}
+                      size="lg"
+                      bg="gray.50"
+                      borderColor="gray.200"
+                    >
+                      {companies.map((company) => (
+                        <option key={company.id} value={company.id}>
+                          {company.name}
+                        </option>
+                      ))}
+                    </Select>
+                    <FormErrorMessage>{errors.company_id}</FormErrorMessage>
+                  </FormControl>
+                )}
 
                 <FormControl isRequired isInvalid={!!errors.username}>
                   <FormLabel fontSize="sm" fontWeight="500" color="gray.700">{t('auth.username')}</FormLabel>

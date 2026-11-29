@@ -21,6 +21,7 @@ import {
 import { FiExternalLink } from 'react-icons/fi';
 import { useTranslation } from 'react-i18next';
 import { getPlanById } from '../../utils/billingPlans';
+import { isTrialActive } from '../../utils/subscription';
 
 const GIGABYTE = 1024 * 1024 * 1024;
 
@@ -63,6 +64,7 @@ const SubscriptionSummary = ({
   const plan = getPlanById(subscription?.plan);
   const status = subscription?.status;
   const isPastDue = status === 'past_due';
+  const isTrial = isTrialActive(subscription);
   const storageLimit = subscription?.storage_limit_bytes;
   const storageUsed = subscription?.storage_used;
   const aiQuota = subscription?.ai_minutes_quota;
@@ -75,16 +77,31 @@ const SubscriptionSummary = ({
         ? 'red'
         : 'gray';
 
-  const renewalDate = subscription?.current_period_end
-    ? new Date(subscription.current_period_end).toLocaleDateString(dateLocale, {
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-      })
-    : null;
+  const formatDate = (value) =>
+    value
+      ? new Date(value).toLocaleDateString(dateLocale, {
+          year: 'numeric',
+          month: 'long',
+          day: 'numeric',
+        })
+      : null;
+
+  const renewalDate = formatDate(subscription?.current_period_end);
+  const trialEndDate = formatDate(subscription?.trial_end);
 
   return (
     <VStack align="stretch" spacing={4}>
+      {isTrial && (
+        <Alert status="info" borderRadius="lg">
+          <AlertIcon />
+          <AlertDescription flex="1">
+            {t('billing.trialBanner', {
+              days: subscription?.trial_days_remaining ?? 30,
+            })}
+          </AlertDescription>
+        </Alert>
+      )}
+
       {isPastDue && (
         <Alert status="warning" borderRadius="lg">
           <AlertIcon />
@@ -128,12 +145,14 @@ const SubscriptionSummary = ({
                   </Text>
                   <Text fontWeight="600">{plan?.name || subscription.plan}</Text>
                 </Box>
-                {renewalDate && (
+                {(isTrial ? trialEndDate : renewalDate) && (
                   <Box textAlign={{ base: 'left', sm: 'right' }}>
                     <Text fontSize="sm" color="gray.500">
-                      {t('billing.renewsOn')}
+                      {isTrial ? t('billing.trialEndsOn') : t('billing.renewsOn')}
                     </Text>
-                    <Text fontWeight="600">{renewalDate}</Text>
+                    <Text fontWeight="600">
+                      {isTrial ? trialEndDate : renewalDate}
+                    </Text>
                   </Box>
                 )}
               </HStack>
