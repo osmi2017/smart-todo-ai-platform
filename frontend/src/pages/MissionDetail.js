@@ -22,12 +22,18 @@ import {
 import { useMissionService } from '../services/missionService';
 import { useAuth } from '../context/AuthContext';
 import MissionReport from '../components/MissionReport';
+import MissionWorkflow from '../components/missions/MissionWorkflow';
+import RuleErrorList, { extractRuleErrors, ruleErrorText } from '../components/missions/RuleErrorList';
 
 const statusConfig = {
-  planned: { color: 'blue', labelKey: 'missions.planned', icon: FiClock },
-  in_progress: { color: 'orange', labelKey: 'missions.inProgress', icon: FiPlay },
-  completed: { color: 'green', labelKey: 'missions.completed', icon: FiCheck },
-  cancelled: { color: 'red', labelKey: 'missions.cancelled', icon: FiXCircle },
+  draft: { color: 'gray', labelKey: 'missionWorkflow.states.draft', icon: FiFileText },
+  submitted: { color: 'blue', labelKey: 'missionWorkflow.states.submitted', icon: FiClock },
+  approved: { color: 'teal', labelKey: 'missionWorkflow.states.approved', icon: FiCheck },
+  rejected: { color: 'red', labelKey: 'missionWorkflow.states.rejected', icon: FiXCircle },
+  in_progress: { color: 'orange', labelKey: 'missionWorkflow.states.in_progress', icon: FiPlay },
+  report_submitted: { color: 'purple', labelKey: 'missionWorkflow.states.report_submitted', icon: FiFileText },
+  settled: { color: 'green', labelKey: 'missionWorkflow.states.settled', icon: FiCheck },
+  cancelled: { color: 'red', labelKey: 'missionWorkflow.states.cancelled', icon: FiXCircle },
 };
 
 const MissionDetail = () => {
@@ -35,10 +41,7 @@ const MissionDetail = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { t, i18n } = useTranslation();
-  const {
-    getMission, deleteMission, endMission, startMission,
-    cancelMission, updateCosts, updateReports,
-  } = useMissionService();
+  const { getMission, deleteMission, updateCosts, updateReports } = useMissionService();
   const { axiosInstance } = useAuth();
   const toast = useToast();
   const bgColor = useColorModeValue('white', 'gray.800');
@@ -47,7 +50,7 @@ const MissionDetail = () => {
 
   const [mission, setMission] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [actionLoading, setActionLoading] = useState(false);
+  const [workflowErrors, setWorkflowErrors] = useState([]);
 
   const [editingReports, setEditingReports] = useState(false);
   const [reportsForm, setReportsForm] = useState({ mission_report: '' });
@@ -74,25 +77,6 @@ const MissionDetail = () => {
     }
   };
 
-  const handleAction = async (action) => {
-    setActionLoading(true);
-    try {
-      if (action === 'start') await startMission(id);
-      else if (action === 'end') await endMission(id);
-      else if (action === 'cancel') await cancelMission(id);
-      toast({ title: t('missions.updatedSuccess'), status: 'success', duration: 2000 });
-      await loadMission();
-    } catch (error) {
-      toast({
-        title: t('common.error'),
-        description: error.response?.data?.error || t('missions.updateError'),
-        status: 'error', duration: 3000,
-      });
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
   const handleDelete = async () => {
     try {
       await deleteMission(id);
@@ -105,25 +89,38 @@ const MissionDetail = () => {
     }
   };
 
+  const showWorkflowError = (error, titleKey) => {
+    const data = error.response?.data;
+    const errors = extractRuleErrors(data);
+    setWorkflowErrors(errors);
+    const description = ruleErrorText(t, errors[0])
+      || data?.error
+      || (typeof data?.detail === 'string' ? data.detail : '')
+      || t('common.unknownError');
+    toast({ title: t(titleKey), description, status: 'error', duration: 4000 });
+  };
+
   const handleSaveReports = async () => {
     try {
+      setWorkflowErrors([]);
       await updateReports(id, reportsForm);
       toast({ title: t('missions.reportsUpdated'), status: 'success', duration: 2000 });
       setEditingReports(false);
       await loadMission();
     } catch (error) {
-      toast({ title: t('common.error'), description: error.response?.data?.error || t('common.unknownError'), status: 'error', duration: 3000 });
+      showWorkflowError(error, 'missions.updateError');
     }
   };
 
   const handleSaveCosts = async () => {
     try {
+      setWorkflowErrors([]);
       await updateCosts(id, costsForm);
       toast({ title: t('missions.costsUpdated'), status: 'success', duration: 2000 });
       setEditingCosts(false);
       await loadMission();
     } catch (error) {
-      toast({ title: t('common.error'), status: 'error', duration: 3000 });
+      showWorkflowError(error, 'missions.costsUpdateError');
     }
   };
 
@@ -281,8 +278,10 @@ const MissionDetail = () => {
     );
   }
 
-  const status = statusConfig[mission.status] || statusConfig.planned;
-  const isLeader = mission.members?.some(m => m.is_leader && m.user === user?.id);
+  const status = statusConfig[mission.status] || statusConfig.draft;
+  const isLeader = Boolean(mission.members?.some(m => m.is_leader && m.user === user?.id));
+  const canEdit = ['draft', 'rejected'].includes(mission.status);
+  const canDelete = ['draft', 'cancelled'].includes(mission.status);
 
   return (
     <Box>
@@ -300,26 +299,30 @@ const MissionDetail = () => {
               {mission.description && <Text color="gray.500" fontSize="md">{mission.description}</Text>}
             </VStack>
             <HStack spacing={2}>
-              <Tooltip label={t('missions.actions.edit')}>
-                <IconButton
-                  as={RouterLink}
-                  to={`/missions/${id}/edit`}
-                  icon={<FiEdit2 />}
-                  variant="outline"
-                  size="sm"
-                  aria-label={t('missions.actions.edit')}
-                />
-              </Tooltip>
-              <Tooltip label={t('missions.actions.delete')}>
-                <IconButton
-                  icon={<FiTrash2 />}
-                  variant="outline"
-                  colorScheme="red"
-                  size="sm"
-                  onClick={onDeleteOpen}
-                  aria-label={t('missions.actions.delete')}
-                />
-              </Tooltip>
+              {canEdit && (
+                <Tooltip label={t('missions.actions.edit')}>
+                  <IconButton
+                    as={RouterLink}
+                    to={`/missions/${id}/edit`}
+                    icon={<FiEdit2 />}
+                    variant="outline"
+                    size="sm"
+                    aria-label={t('missions.actions.edit')}
+                  />
+                </Tooltip>
+              )}
+              {canDelete && (
+                <Tooltip label={t('missions.actions.delete')}>
+                  <IconButton
+                    icon={<FiTrash2 />}
+                    variant="outline"
+                    colorScheme="red"
+                    size="sm"
+                    onClick={onDeleteOpen}
+                    aria-label={t('missions.actions.delete')}
+                  />
+                </Tooltip>
+              )}
             </HStack>
           </Flex>
 
@@ -353,37 +356,13 @@ const MissionDetail = () => {
             )}
           </HStack>
 
-          {/* Action buttons based on status and role */}
-          {(isLeader || user?.role === 'admin' || user?.role === 'superadmin') && (
-            <HStack spacing={2} flexWrap="wrap">
-              {mission.status === 'planned' && (
-                <Button
-                  size="sm" leftIcon={<FiPlay />} colorScheme="orange" variant="outline"
-                  onClick={() => handleAction('start')} isLoading={actionLoading}
-                >
-                  {t('missions.startMission')}
-                </Button>
-              )}
-              {mission.status === 'in_progress' && (
-                <Button
-                  size="sm" leftIcon={<FiCheck />} colorScheme="green" variant="outline"
-                  onClick={() => handleAction('end')} isLoading={actionLoading}
-                >
-                  {t('missions.completeMission')}
-                </Button>
-              )}
-              {(mission.status === 'planned' || mission.status === 'in_progress') && (
-                <Button
-                  size="sm" leftIcon={<FiXCircle />} colorScheme="red" variant="ghost"
-                  onClick={() => handleAction('cancel')} isLoading={actionLoading}
-                >
-                  {t('common.cancel')}
-                </Button>
-              )}
-            </HStack>
-          )}
         </Box>
       </Box>
+
+      <RuleErrorList errors={workflowErrors} />
+
+      {/* Workflow: stepper, role-gated actions, expenses and history */}
+      <MissionWorkflow mission={mission} onRefresh={loadMission} />
 
       {/* Stats */}
       <SimpleGrid columns={{ base: 2, md: 4 }} spacing={4} mb={6}>
@@ -468,7 +447,7 @@ const MissionDetail = () => {
               <VStack spacing={4} align="stretch">
                 <Flex justify="space-between" align="center">
                   <Heading size="sm">{t('missionDetail.detailedCosts')}</Heading>
-                  {(isLeader || user?.role === 'admin' || user?.role === 'superadmin') && (
+                  {canEdit && (isLeader || user?.role === 'admin' || user?.role === 'superadmin') && (
                     <Button
                       size="sm" variant="ghost" leftIcon={editingCosts ? <FiXCircle /> : <FiEdit2 />}
                       onClick={() => {
@@ -678,7 +657,7 @@ const MissionDetail = () => {
               <VStack spacing={4} align="stretch">
                 <Flex justify="space-between" align="center">
                   <Heading size="sm">{t('missionDetail.reportNarrative')}</Heading>
-                  {(isLeader || user?.role === 'admin' || user?.role === 'superadmin') && (
+                  {mission.status !== 'settled' && (isLeader || user?.role === 'admin' || user?.role === 'superadmin') && (
                     editingReports ? (
                       <HStack>
                         <Button size="sm" variant="ghost" leftIcon={<FiXCircle />}

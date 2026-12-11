@@ -107,6 +107,10 @@ const Sidebar = ({ collapsed, onToggle, isMobile, isOpen, onClose }) => {
     ...(isAdmin ? [
       { path: '/admin/users', name: t('sidebar.users'), icon: FiUsers },
       { path: '/admin/groups', name: t('sidebar.groups'), icon: FiGrid },
+      { path: '/admin/mission-settings', name: t('sidebar.missionSettings'), icon: FiCreditCard },
+    ] : []),
+    ...(isAdmin && !isSuperAdmin ? [
+      { path: '/company', name: t('sidebar.company'), icon: FiBriefcase },
     ] : []),
     ...(isSuperAdmin ? [
       { path: '/admin/companies', name: t('sidebar.companies'), icon: FiBriefcase },

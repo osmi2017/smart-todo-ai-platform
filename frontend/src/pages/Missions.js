@@ -43,10 +43,16 @@ const Missions = () => {
   const cancelRef = React.useRef();
 
   const statusConfig = {
-    planned: { color: 'blue', label: t('missions.planned'), icon: FiClock },
-    in_progress: { color: 'orange', label: t('missions.inProgress'), icon: FiPlay },
-    completed: { color: 'green', label: t('missions.completed'), icon: FiCheck },
-    cancelled: { color: 'red', label: t('missions.cancelled'), icon: FiXCircle },
+    draft: { color: 'gray', label: t('missionWorkflow.states.draft'), icon: FiClock },
+    submitted: { color: 'blue', label: t('missionWorkflow.states.submitted'), icon: FiClock },
+    approved: { color: 'teal', label: t('missionWorkflow.states.approved'), icon: FiCheck },
+    rejected: { color: 'red', label: t('missionWorkflow.states.rejected'), icon: FiXCircle },
+    in_progress: { color: 'orange', label: t('missionWorkflow.states.in_progress'), icon: FiPlay },
+    report_submitted: { color: 'purple', label: t('missionWorkflow.states.report_submitted'), icon: FiClock },
+    settled: { color: 'green', label: t('missionWorkflow.states.settled'), icon: FiCheck },
+    cancelled: { color: 'red', label: t('missionWorkflow.states.cancelled'), icon: FiXCircle },
+    planned: { color: 'blue', label: t('missionWorkflow.states.draft'), icon: FiClock },
+    completed: { color: 'green', label: t('missionWorkflow.states.settled'), icon: FiCheck },
   };
 
   const locale = i18n.language === 'fr' ? 'fr-FR' : 'en-US';
@@ -143,10 +149,9 @@ const Missions = () => {
           }}
           bg={bgColor}
         >
-          <option value="planned">{t('missions.planned')}</option>
-          <option value="in_progress">{t('missions.inProgress')}</option>
-          <option value="completed">{t('missions.completed')}</option>
-          <option value="cancelled">{t('missions.cancelled')}</option>
+          {Object.entries(statusConfig).filter(([key]) => !['planned', 'completed'].includes(key)).map(([key, config]) => (
+            <option key={key} value={key}>{config.label}</option>
+          ))}
         </Select>
       </HStack>
 
@@ -163,7 +168,7 @@ const Missions = () => {
       ) : (
         <SimpleGrid columns={{ base: 1, md: 2, lg: 3 }} spacing={4}>
           {filtered.map(mission => {
-            const status = statusConfig[mission.status] || statusConfig.planned;
+            const status = statusConfig[mission.status] || statusConfig.draft;
             return (
               <Box
                 key={mission.id}

@@ -10,18 +10,22 @@ import { FiPlus, FiEdit2, FiTrash2 } from 'react-icons/fi';
 import { useQuery, useMutation, useQueryClient } from 'react-query';
 import { useCrudService } from '../../utils/createCrudService';
 import { useTranslation } from 'react-i18next';
+import { useAuth } from '../../context/AuthContext';
 
-const CompanyManagement = () => {
+const CompanyManagement = ({ profileOnly = false }) => {
   const { t } = useTranslation();
+  const { isSuperAdmin } = useAuth();
   const toast = useToast();
   const queryClient = useQueryClient();
   const { isOpen, onOpen, onClose } = useDisclosure();
   const [editingCompany, setEditingCompany] = useState(null);
   const [form, setForm] = useState({ name: '', slug: '', description: '', storage_tier: '1GB' });
   const companyService = useCrudService('/companies', { resourceName: t('sidebar.companies') });
+  const canManageAll = isSuperAdmin && !profileOnly;
+  const queryKey = profileOnly ? 'company-profile' : 'companies';
 
   const { data: companies = [], isLoading, error } = useQuery(
-    'companies',
+    queryKey,
     () => companyService.getAll(),
   );
 
@@ -29,7 +33,7 @@ const CompanyManagement = () => {
     (data) => companyService.create(data),
     {
       onSuccess: () => {
-        queryClient.invalidateQueries('companies');
+        queryClient.invalidateQueries(queryKey);
         toast({ title: t('admin.companyCreated'), status: 'success', duration: 3000 });
         handleClose();
       },
@@ -43,7 +47,7 @@ const CompanyManagement = () => {
     ({ id, data }) => companyService.update(id, data),
     {
       onSuccess: () => {
-        queryClient.invalidateQueries('companies');
+        queryClient.invalidateQueries(queryKey);
         toast({ title: t('admin.companyUpdated'), status: 'success', duration: 3000 });
         handleClose();
       },
@@ -57,7 +61,7 @@ const CompanyManagement = () => {
     (id) => companyService.remove(id),
     {
       onSuccess: () => {
-        queryClient.invalidateQueries('companies');
+        queryClient.invalidateQueries(queryKey);
         toast({ title: t('admin.companyDeleted'), status: 'info', duration: 3000 });
       },
     }
@@ -81,10 +85,13 @@ const CompanyManagement = () => {
   };
 
   const handleSubmit = () => {
+    const data = profileOnly
+      ? { name: form.name, slug: form.slug, description: form.description }
+      : form;
     if (editingCompany) {
-      updateMutation.mutate({ id: editingCompany.id, data: form });
+      updateMutation.mutate({ id: editingCompany.id, data });
     } else {
-      createMutation.mutate(form);
+      createMutation.mutate(data);
     }
   };
 
@@ -103,10 +110,14 @@ const CompanyManagement = () => {
   return (
     <Box p={8}>
       <HStack justify="space-between" mb={6}>
-        <Heading size="lg">{t('admin.companyManagement')}</Heading>
-        <Button leftIcon={<FiPlus />} colorScheme="blue" onClick={() => handleOpen()}>
-          {t('admin.newCompany')}
-        </Button>
+        <Heading size="lg">
+          {profileOnly ? t('admin.companyInformation') : t('admin.companyManagement')}
+        </Heading>
+        {canManageAll && (
+          <Button leftIcon={<FiPlus />} colorScheme="blue" onClick={() => handleOpen()}>
+            {t('admin.newCompany')}
+          </Button>
+        )}
       </HStack>
 
       <Table variant="simple">
@@ -114,9 +125,9 @@ const CompanyManagement = () => {
           <Tr>
             <Th>{t('admin.column.name')}</Th>
             <Th>Slug</Th>
-            <Th>{t('sidebar.users')}</Th>
-            <Th>{t('sidebar.groups')}</Th>
-            <Th>{t('common.status')}</Th>
+            {!profileOnly && <Th>{t('sidebar.users')}</Th>}
+            {!profileOnly && <Th>{t('sidebar.groups')}</Th>}
+            {!profileOnly && <Th>{t('common.status')}</Th>}
             <Th>{t('common.actions')}</Th>
           </Tr>
         </Thead>
@@ -125,32 +136,38 @@ const CompanyManagement = () => {
             <Tr key={c.id}>
               <Td fontWeight="600">{c.name}</Td>
               <Td>{c.slug}</Td>
-              <Td>{c.users_count}</Td>
-              <Td>{c.groups_count}</Td>
-              <Td>
-                <Box minW="120px">
-                  <Text fontSize="xs" mb={1}>
-                    {c.storage_tier === 'unlimited' ? t('common.notDefined') : c.storage_tier}
-                  </Text>
-                  {c.storage_tier !== 'unlimited' && c.storage_limit_bytes && (
-                    <Progress
-                      value={c.storage_percent_used || 0}
-                      size="xs"
-                      borderRadius="full"
-                      colorScheme={c.storage_percent_used >= 90 ? 'red' : c.storage_percent_used >= 80 ? 'orange' : 'blue'}
-                    />
-                  )}
-                </Box>
-              </Td>
-              <Td>
-                <Badge colorScheme={c.is_active ? 'green' : 'red'}>
-                  {c.is_active ? t('common.inProgress') : t('common.notDefined')}
-                </Badge>
-              </Td>
+              {!profileOnly && <Td>{c.users_count}</Td>}
+              {!profileOnly && <Td>{c.groups_count}</Td>}
+              {!profileOnly && (
+                <>
+                  <Td>
+                    <Box minW="120px">
+                      <Text fontSize="xs" mb={1}>
+                        {c.storage_tier === 'unlimited' ? t('common.notDefined') : c.storage_tier}
+                      </Text>
+                      {c.storage_tier !== 'unlimited' && c.storage_limit_bytes && (
+                        <Progress
+                          value={c.storage_percent_used || 0}
+                          size="xs"
+                          borderRadius="full"
+                          colorScheme={c.storage_percent_used >= 90 ? 'red' : c.storage_percent_used >= 80 ? 'orange' : 'blue'}
+                        />
+                      )}
+                    </Box>
+                  </Td>
+                  <Td>
+                    <Badge colorScheme={c.is_active ? 'green' : 'red'}>
+                      {c.is_active ? t('common.inProgress') : t('common.notDefined')}
+                    </Badge>
+                  </Td>
+                </>
+              )}
               <Td>
                 <HStack spacing={2}>
                   <IconButton size="sm" icon={<FiEdit2 />} onClick={() => handleOpen(c)} aria-label={t('common.edit')} />
-                  <IconButton size="sm" icon={<FiTrash2 />} colorScheme="red" onClick={() => deleteMutation.mutate(c.id)} aria-label={t('common.delete')} />
+                  {canManageAll && (
+                    <IconButton size="sm" icon={<FiTrash2 />} colorScheme="red" onClick={() => deleteMutation.mutate(c.id)} aria-label={t('common.delete')} />
+                  )}
                 </HStack>
               </Td>
             </Tr>
@@ -161,7 +178,11 @@ const CompanyManagement = () => {
       <Modal isOpen={isOpen} onClose={handleClose}>
         <ModalOverlay />
         <ModalContent>
-          <ModalHeader>{editingCompany ? t('common.edit') : t('common.create')} {t('sidebar.companies').toLowerCase()}</ModalHeader>
+          <ModalHeader>
+            {profileOnly
+              ? t('admin.companyInformation')
+              : `${editingCompany ? t('common.edit') : t('common.create')} ${t('sidebar.companies').toLowerCase()}`}
+          </ModalHeader>
           <ModalCloseButton />
           <ModalBody>
             <FormControl mb={4} isRequired>
@@ -176,19 +197,21 @@ const CompanyManagement = () => {
               <FormLabel>{t('common.description')}</FormLabel>
               <Textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
             </FormControl>
-            <FormControl mb={4}>
-              <FormLabel>{t('files.storage')}</FormLabel>
-              <Select value={form.storage_tier} onChange={(e) => setForm({ ...form, storage_tier: e.target.value })}>
-                <option value="100MB">100 Mo</option>
-                <option value="500MB">500 Mo</option>
-                <option value="1GB">1 Go</option>
-                <option value="5GB">5 Go</option>
-                <option value="10GB">10 Go</option>
-                <option value="50GB">50 Go</option>
-                <option value="100GB">100 Go</option>
-                <option value="unlimited">{t('common.notDefined')}</option>
-              </Select>
-            </FormControl>
+            {!profileOnly && (
+              <FormControl mb={4}>
+                <FormLabel>{t('files.storage')}</FormLabel>
+                <Select value={form.storage_tier} onChange={(e) => setForm({ ...form, storage_tier: e.target.value })}>
+                  <option value="100MB">100 Mo</option>
+                  <option value="500MB">500 Mo</option>
+                  <option value="1GB">1 Go</option>
+                  <option value="5GB">5 Go</option>
+                  <option value="10GB">10 Go</option>
+                  <option value="50GB">50 Go</option>
+                  <option value="100GB">100 Go</option>
+                  <option value="unlimited">{t('common.notDefined')}</option>
+                </Select>
+              </FormControl>
+            )}
           </ModalBody>
           <ModalFooter>
             <Button variant="ghost" mr={3} onClick={handleClose}>{t('common.cancel')}</Button>

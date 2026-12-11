@@ -19,6 +19,7 @@ import { useCrudService } from '../utils/createCrudService';
 import { useAuth } from '../context/AuthContext';
 import LocationSearch from '../components/LocationSearch';
 import SearchableSelect from '../components/SearchableSelect';
+import { extractRuleErrors, ruleErrorText } from '../components/missions/RuleErrorList';
 
 const TRANSPORT_MODES = [
   { value: 'avion', key: 'avion', public: true },
@@ -32,6 +33,13 @@ const TRANSPORT_MODES = [
 ];
 
 const modeLabel = (m, t) => t(`missions.transportModes.${m.key}`);
+
+const roundDistance = (value) => {
+  if (value === null || value === undefined || value === '') return null;
+  const number = Number(value);
+  if (!Number.isFinite(number)) return null;
+  return Math.round((number + Number.EPSILON) * 100) / 100;
+};
 
 const emptyTransport = () => ({
   mode: 'avion',
@@ -56,7 +64,8 @@ const MissionForm = () => {
   const [loadingMission, setLoadingMission] = useState(isEditing);
   const [companyUsers, setCompanyUsers] = useState([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
-  const [currencies, setCurrencies] = useState({});
+  const [currencies, setCurrencies] = useState([]);
+  const [defaultCurrency, setDefaultCurrency] = useState('xof');
   const [loadingCurrencies, setLoadingCurrencies] = useState(true);
 
   const [projects, setProjects] = useState([]);
@@ -72,7 +81,7 @@ const MissionForm = () => {
   const [formData, setFormData] = useState({
     title: '',
     description: '',
-    status: 'planned',
+    status: 'draft',
     destination_name: '',
     destination_lat: null,
     destination_lng: null,
@@ -117,13 +126,31 @@ const MissionForm = () => {
   const loadCurrencies = async () => {
     setLoadingCurrencies(true);
     try {
-      const response = await axiosInstance.get('/currencies/');
-      const data = response.data;
-      if (data && typeof data === 'object') {
-        setCurrencies(data);
+      const response = await axiosInstance.get('/mission-settings/currency-choices/');
+      const data = response.data || {};
+      const options = Array.isArray(data.currencies) && data.currencies.length
+        ? data.currencies
+        : (data.supported_currencies || []).map((code) => ({
+            value: code,
+            label: `${String(code).toUpperCase()} — ${String(code).toUpperCase()}`,
+          }));
+      setCurrencies(options);
+      const defaultCode = data.default_currency || 'xof';
+      setDefaultCurrency(defaultCode);
+      if (!isEditing) {
+        setFormData(prev => ({ ...prev, currency: defaultCode }));
       }
     } catch (error) {
       console.error('Error loading currencies:', error);
+      try {
+        const fallback = await axiosInstance.get('/currencies/');
+        setCurrencies(Object.entries(fallback.data || {}).map(([code, name]) => ({
+          value: code,
+          label: `${code.toUpperCase()} — ${Array.isArray(name) ? name[0] : name}`,
+        })));
+      } catch (_) {
+        // Keep the selector empty rather than blocking the whole form.
+      }
     } finally {
       setLoadingCurrencies(false);
     }
@@ -191,7 +218,7 @@ const MissionForm = () => {
       setFormData({
         title: data.title || '',
         description: data.description || '',
-        status: data.status || 'planned',
+        status: data.status || 'draft',
         destination_name: data.destination_name || '',
         destination_lat: data.destination_lat ? parseFloat(data.destination_lat) : null,
         destination_lng: data.destination_lng ? parseFloat(data.destination_lng) : null,
@@ -303,6 +330,11 @@ const MissionForm = () => {
   const otherTotal = parseFloat(formData.cost_other) || 0;
   const estimatedTotal = perDiemTotal + accomTotal + transportTotal + otherTotal;
   const currencyCode = formData.currency.toUpperCase();
+  const orderedCurrencies = [...currencies].sort((a, b) => {
+    if (a.value === defaultCurrency) return -1;
+    if (b.value === defaultCurrency) return 1;
+    return 0;
+  });
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -337,7 +369,7 @@ const MissionForm = () => {
         ...formData,
         destination_lat: formData.destination_lat != null ? parseFloat(formData.destination_lat) : null,
         destination_lng: formData.destination_lng != null ? parseFloat(formData.destination_lng) : null,
-        distance_km: destinationDistance != null ? parseFloat(destinationDistance) : (formData.distance_km || null),
+        distance_km: roundDistance(destinationDistance ?? formData.distance_km),
         member_ids: selectedMemberIds,
         leader_id: parseInt(selectedLeaderId),
         tasks: selectedTaskIds,
@@ -364,9 +396,14 @@ const MissionForm = () => {
         navigate(`/missions/${result.id}`);
       }
     } catch (error) {
+      const data = error.response?.data;
+      const ruleErrors = extractRuleErrors(data);
+      const description = ruleErrorText(t, ruleErrors[0])
+        || (typeof data?.detail === 'string' ? data.detail : '')
+        || t('common.unknownError');
       toast({
         title: isEditing ? t('missions.updateError') : t('missions.createError'),
-        description: error.response?.data?.detail || JSON.stringify(error.response?.data) || t('common.unknownError'),
+        description,
         status: 'error',
         duration: 5000,
       });
@@ -440,12 +477,7 @@ const MissionForm = () => {
               {isEditing && (
                 <FormControl>
                   <FormLabel>{t('missions.form.status')}</FormLabel>
-                  <Select name="status" value={formData.status} onChange={handleChange}>
-                    <option value="planned">{t('missions.planned')}</option>
-                    <option value="in_progress">{t('missions.inProgress')}</option>
-                    <option value="completed">{t('missions.completed')}</option>
-                    <option value="cancelled">{t('missions.cancelled')}</option>
-                  </Select>
+                  <Input value={t(`missionWorkflow.states.${formData.status}`)} isReadOnly />
                 </FormControl>
               )}
 
@@ -720,14 +752,16 @@ const MissionForm = () => {
                   <SearchableSelect
                     value={formData.currency}
                     onChange={(val) => setFormData(prev => ({ ...prev, currency: val }))}
-                    options={Object.entries(currencies).map(([code, name]) => ({
-                      value: code,
-                      label: `${code.toUpperCase()} — ${Array.isArray(name) ? name[0] : name}`,
-                    }))}
+                    options={orderedCurrencies}
                     placeholder={t('missions.form.currency')}
                     searchPlaceholder={t('missions.form.selectCurrency')}
                     emptyMessage={t('missions.form.noResults')}
                   />
+                )}
+                {orderedCurrencies.length > 0 && (
+                  <Text fontSize="xs" color="gray.500" mt={1}>
+                    {t('missions.form.defaultCurrencyHint', { code: defaultCurrency.toUpperCase() })}
+                  </Text>
                 )}
               </FormControl>
 

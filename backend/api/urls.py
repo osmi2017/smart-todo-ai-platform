@@ -4,7 +4,15 @@ from . import views
 from .views_comment import CommentViewSet
 from .views_meeting import MeetingViewSet, MeetingActionItemViewSet, MeetingChatMessageViewSet
 from .views_file import FileViewSet, StorageNotificationViewSet
-from .views_mission import MissionViewSet
+from .views_mission import (
+    MissionViewSet,
+    MissionExpenseViewSet,
+    MissionAdvanceViewSet,
+    MissionSettlementViewSet,
+    MissionHistoryViewSet,
+    CompanyMissionSettingsViewSet,
+    PerDiemScaleViewSet,
+)
 from .views_currency import CurrencyListView
 from .views_geocode import GeocodeView
 from .views_tasks import task_status
@@ -40,6 +48,12 @@ router.register(r'meeting-chat-messages', MeetingChatMessageViewSet)
 router.register(r'files', FileViewSet)
 router.register(r'storage-notifications', StorageNotificationViewSet)
 router.register(r'missions', MissionViewSet)
+router.register(r'mission-expenses', MissionExpenseViewSet)
+router.register(r'mission-advances', MissionAdvanceViewSet)
+router.register(r'mission-settlements', MissionSettlementViewSet)
+router.register(r'mission-history', MissionHistoryViewSet)
+router.register(r'mission-settings', CompanyMissionSettingsViewSet)
+router.register(r'per-diem-scales', PerDiemScaleViewSet)
 router.register(r'vehicles', VehicleViewSet)
 router.register(r'vehicle-photos', VehiclePhotoViewSet)
 router.register(r'vehicle-assignments', VehicleAssignmentViewSet)

@@ -1,4 +1,5 @@
 import uuid
+from decimal import Decimal
 
 from django.contrib.auth.models import AbstractUser
 from django.core.validators import MaxValueValidator, MinValueValidator
@@ -446,6 +447,16 @@ class Notification(models.Model):
         ('report_processing', 'Génération de rapport en cours'),
         ('report_ready', 'Rapport de projet prêt'),
         ('task_failed', 'Échec d\'une tâche en arrière-plan'),
+        ('mission_submitted', 'Mission soumise'),
+        ('mission_approved', 'Mission approuvée'),
+        ('mission_rejected', 'Mission rejetée'),
+        ('mission_resubmitted', 'Mission resoumise'),
+        ('mission_started', 'Mission démarrée'),
+        ('mission_cancelled', 'Mission annulée'),
+        ('mission_report_submitted', 'Rapport de mission soumis'),
+        ('mission_advance_recorded', 'Avance enregistrée'),
+        ('mission_expense_justified', 'Dépense justifiée'),
+        ('mission_settled', 'Mission réglée'),
     )
     
     recipient = models.ForeignKey(User, on_delete=models.CASCADE, related_name='notifications')
@@ -889,9 +900,13 @@ class EventMetric(models.Model):
 
 class Mission(models.Model):
     STATUS_CHOICES = [
-        ('planned', 'Planifiée'),
+        ('draft', 'Brouillon'),
+        ('submitted', 'Soumise'),
+        ('approved', 'Approuvée'),
+        ('rejected', 'Rejetée'),
         ('in_progress', 'En cours'),
-        ('completed', 'Terminée'),
+        ('report_submitted', 'Rapport soumis'),
+        ('settled', 'Réglée'),
         ('cancelled', 'Annulée'),
     ]
 
@@ -900,7 +915,7 @@ class Mission(models.Model):
     )
     title = models.CharField(max_length=255)
     description = models.TextField(blank=True, default='')
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='planned')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='draft')
 
     destination_name = models.CharField(max_length=255)
     destination_lat = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
@@ -928,6 +943,17 @@ class Mission(models.Model):
 
     expense_report = models.TextField(blank=True, default='')
     mission_report = models.TextField(blank=True, default='')
+
+    # Workflow timestamps and over-cap justification (approver-supplied only).
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    approved_at = models.DateTimeField(null=True, blank=True)
+    settled_at = models.DateTimeField(null=True, blank=True)
+    per_diem_justification = models.TextField(blank=True, default='')
+    per_diem_justification_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='mission_cap_justifications'
+    )
+    per_diem_justified_at = models.DateTimeField(null=True, blank=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -971,7 +997,7 @@ class Mission(models.Model):
 
     @property
     def is_active(self):
-        return self.status in ('planned', 'in_progress')
+        return self.status in ('submitted', 'approved', 'in_progress', 'report_submitted')
 
 
 class MissionMember(models.Model):
@@ -1032,6 +1058,231 @@ class MissionTransport(models.Model):
 
     def __str__(self):
         return f'{self.get_mode_display()} - {self.mission.title}'
+
+
+class CompanyMissionSettings(models.Model):
+    """Configuration métier des missions, propre à chaque entreprise."""
+    APPROVAL_LEVEL_CHOICES = (
+        (1, 'Un niveau'),
+        (2, 'Deux niveaux'),
+    )
+    BUDGET_POLICY_CHOICES = (
+        ('off', 'Désactivé'),
+        ('warn', 'Avertir'),
+        ('block', 'Bloquer'),
+    )
+
+    company = models.OneToOneField(
+        Company, on_delete=models.CASCADE, related_name='mission_settings'
+    )
+    approval_levels = models.PositiveSmallIntegerField(
+        choices=APPROVAL_LEVEL_CHOICES, default=1
+    )
+    strict_segregation = models.BooleanField(default=False)
+    advance_cap_percent = models.DecimalField(
+        max_digits=5, decimal_places=2, default=Decimal('80.00')
+    )
+    receipt_threshold = models.DecimalField(
+        max_digits=12, decimal_places=2, default=Decimal('50000.00')
+    )
+    default_currency = models.CharField(max_length=10, default='xof')
+    supported_currencies = models.JSONField(default=list, blank=True)
+    # Kept for future use: Project currently has no budget field (see design note).
+    budget_policy = models.CharField(
+        max_length=10, choices=BUDGET_POLICY_CHOICES, default='off'
+    )
+    approvers = models.ManyToManyField(
+        User, related_name='mission_approver_settings', blank=True
+    )
+    finance_users = models.ManyToManyField(
+        User, related_name='mission_finance_settings', blank=True
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'company_mission_settings'
+        verbose_name = 'Paramètres mission entreprise'
+
+    def __str__(self):
+        return f'Paramètres missions — {self.company.name}'
+
+    def currencies(self):
+        """Supported codes with the default always first."""
+        default = str(self.default_currency or 'xof').strip().lower()
+        ordered = [default] if default else []
+        for code in (self.supported_currencies or []):
+            code = str(code).strip().lower()
+            if code and code not in ordered:
+                ordered.append(code)
+        return ordered
+
+
+class PerDiemScale(models.Model):
+    """Barème d'indemnité journalière par zone et devise."""
+    company = models.ForeignKey(
+        Company, on_delete=models.CASCADE, related_name='per_diem_scales'
+    )
+    zone_name = models.CharField(max_length=100)
+    daily_rate = models.DecimalField(max_digits=12, decimal_places=2)
+    currency = models.CharField(max_length=10, default='xof')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'per_diem_scales'
+        verbose_name = 'Barème d\'indemnité'
+        verbose_name_plural = 'Barèmes d\'indemnité'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['company', 'zone_name'], name='unique_company_per_diem_zone'
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.zone_name} — {self.daily_rate} {self.currency}'
+
+
+class MissionHistory(models.Model):
+    """Journal append-only des transitions du workflow mission."""
+    mission = models.ForeignKey(
+        Mission, on_delete=models.CASCADE, related_name='history'
+    )
+    actor = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='mission_transitions'
+    )
+    action = models.CharField(max_length=30)
+    from_state = models.CharField(max_length=20)
+    to_state = models.CharField(max_length=20)
+    comment = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'mission_history'
+        ordering = ['created_at', 'id']
+        indexes = [
+            models.Index(fields=['mission', 'created_at']),
+        ]
+
+    def __str__(self):
+        return f'{self.mission_id}: {self.from_state} → {self.to_state}'
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            raise ValueError('MissionHistory est append-only.')
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError('MissionHistory est append-only.')
+
+
+class MissionAdvance(models.Model):
+    """Avance unique versée au voyageur sur une mission approuvée."""
+    METHOD_CHOICES = (
+        ('bank_transfer', 'Virement bancaire'),
+        ('cash', 'Espèces'),
+        ('mobile_money', 'Mobile money'),
+        ('other', 'Autre'),
+    )
+
+    mission = models.OneToOneField(
+        Mission, on_delete=models.CASCADE, related_name='advance'
+    )
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    date = models.DateField()
+    method = models.CharField(max_length=30, choices=METHOD_CHOICES)
+    recorded_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, related_name='mission_advances'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'mission_advances'
+        verbose_name = 'Avance de mission'
+
+    def __str__(self):
+        return f'Avance {self.amount} — {self.mission.title}'
+
+
+class MissionExpense(models.Model):
+    """Ligne de dépense joignable à une mission (justificatif = File)."""
+    TYPE_CHOICES = (
+        ('per_diem', 'Indemnité journalière'),
+        ('accommodation', 'Hébergement'),
+        ('transport', 'Transport'),
+        ('other', 'Autre'),
+    )
+
+    mission = models.ForeignKey(
+        Mission, on_delete=models.CASCADE, related_name='expenses'
+    )
+    type = models.CharField(max_length=30, choices=TYPE_CHOICES)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    date = models.DateField()
+    currency = models.CharField(max_length=10, default='xof')
+    receipt = models.ForeignKey(
+        'File', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='mission_expenses'
+    )
+    justification = models.TextField(blank=True, default='')
+    approved_amount = models.DecimalField(
+        max_digits=12, decimal_places=2, null=True, blank=True
+    )
+    justified = models.BooleanField(default=False)
+    justified_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='justified_mission_expenses'
+    )
+    justified_at = models.DateTimeField(null=True, blank=True)
+    created_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='created_mission_expenses'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'mission_expenses'
+        ordering = ['date', 'id']
+
+    def __str__(self):
+        return f'{self.get_type_display()} — {self.amount} {self.currency}'
+
+
+class MissionSettlement(models.Model):
+    """Résultat de règlement immuable (une seule ligne par mission)."""
+    DIRECTION_CHOICES = (
+        ('company_owes', 'Entreprise doit au voyageur'),
+        ('traveller_refunds', 'Voyageur rembourse'),
+        ('none', 'Solde nul'),
+    )
+
+    mission = models.OneToOneField(
+        Mission, on_delete=models.CASCADE, related_name='settlement'
+    )
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    direction = models.CharField(max_length=20, choices=DIRECTION_CHOICES)
+    recorded_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, related_name='mission_settlements'
+    )
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    snapshot = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        db_table = 'mission_settlements'
+        verbose_name = 'Règlement de mission'
+
+    def __str__(self):
+        return f'{self.mission.title} — {self.direction} {self.amount}'
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            raise ValueError('MissionSettlement est immuable.')
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError('MissionSettlement est immuable.')
 
 
 # ==============================================================================

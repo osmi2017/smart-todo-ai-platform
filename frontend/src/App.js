@@ -31,6 +31,7 @@ import Missions from './pages/Missions';
 import MissionForm from './pages/MissionForm';
 import MissionDetail from './pages/MissionDetail';
 import CompanyManagement from './pages/admin/CompanyManagement';
+import MissionSettings from './pages/admin/MissionSettings';
 import GroupManagement from './pages/admin/GroupManagement';
 import UserManagement from './pages/admin/UserManagement';
 import FleetDashboard from './pages/parc/FleetDashboard';
@@ -191,6 +192,7 @@ function App() {
                   <Route path="meetings/:id/edit" element={<MeetingForm />} />
                   <Route path="meetings/:id/video" element={<VideoMeeting />} />
                   <Route path="files" element={<Files />} />
+                  <Route path="company" element={<CompanyManagement profileOnly />} />
                   <Route path="missions" element={<Missions />} />
                   <Route path="missions/create" element={<MissionForm />} />
                   <Route path="missions/:id" element={<MissionDetail />} />
@@ -205,6 +207,7 @@ function App() {
                   <Route path="parc/fuel" element={<Fuel />} />
                   <Route path="parc/drivers" element={<Drivers />} />
                   <Route path="admin/companies" element={<CompanyManagement />} />
+                  <Route path="admin/mission-settings" element={<MissionSettings />} />
                   <Route path="admin/groups" element={<GroupManagement />} />
                   <Route path="admin/users" element={<UserManagement />} />
                   /*<Route path="profile" element={<Profile />} />*/

@@ -9,6 +9,7 @@ from django.utils import timezone
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.views import APIView
@@ -22,8 +23,7 @@ from .serializers import (
     CompanyGroupMinimalSerializer, NotificationSerializer,
 )
 from .permissions import (
-    IsOwnerOrReadOnly, IsSuperAdmin,
-    IsCompanyAdmin,
+    IsAdminOrReadOnly, IsOwnerOrReadOnly,
 )
 from .events import EventTypes, emit_event, event_actor
 from .mixins import ActivityLogMixin
@@ -67,13 +67,13 @@ class AuthViewSet(viewsets.GenericViewSet):
 
     @action(detail=False, methods=['get'])
     def users(self, request):
-        """List users, scoped by company for admins"""
+        """List selectable users, always scoped to the caller's company."""
         if not request.user.is_authenticated:
             return Response({'error': 'Non authentifié'}, status=status.HTTP_401_UNAUTHORIZED)
         user = request.user
         if user.role == 'superadmin':
             qs = User.objects.all()
-        elif user.role == 'admin' and user.company:
+        elif user.company:
             qs = User.objects.filter(company=user.company)
         else:
             return Response({'error': 'Accès refusé'}, status=status.HTTP_403_FORBIDDEN)
@@ -869,16 +869,26 @@ class TaskViewSet(ActivityLogMixin, viewsets.ModelViewSet):
 
 
 class CompanyViewSet(viewsets.ModelViewSet):
-    """Only SuperAdmin can create/manage companies."""
+    """SuperAdmins manage all companies; company admins edit their own."""
     queryset = Company.objects.all()
     serializer_class = CompanySerializer
-    permission_classes = [IsAuthenticated, IsSuperAdmin]
+    permission_classes = [IsAuthenticated]
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ['name', 'slug']
     ordering_fields = ['name', 'created_at']
 
+    def get_queryset(self):
+        user = self.request.user
+        if user.role == 'superadmin':
+            return Company.objects.all()
+        if user.role == 'admin' and user.company:
+            return Company.objects.filter(pk=user.company.pk)
+        return Company.objects.none()
+
     @transaction.atomic
     def perform_create(self, serializer):
+        if self.request.user.role != 'superadmin':
+            raise PermissionDenied('Seul le superadministrateur peut créer une entreprise.')
         company = serializer.save()
         emit_event(
             EventTypes.COMPANY_CREATED,
@@ -888,6 +898,20 @@ class CompanyViewSet(viewsets.ModelViewSet):
             actor=self.request.user,
             company=company,
         )
+
+    def perform_update(self, serializer):
+        if self.request.user.role != 'superadmin':
+            restricted = set(serializer.validated_data) - {'name', 'slug', 'description'}
+            if restricted:
+                raise PermissionDenied(
+                    'Un administrateur d\'entreprise ne peut modifier que les informations de base.'
+                )
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        if self.request.user.role != 'superadmin':
+            raise PermissionDenied('Seul le superadministrateur peut supprimer une entreprise.')
+        instance.delete()
 
 
 class CompanyGroupViewSet(viewsets.ModelViewSet):
@@ -1006,10 +1030,10 @@ class CompanyGroupViewSet(viewsets.ModelViewSet):
 
 
 class UserManagementViewSet(viewsets.ModelViewSet):
-    """Admin manages users within their company; SuperAdmin manages all."""
+    """Admins manage users; any authenticated user may list their company."""
     queryset = User.objects.all()
     serializer_class = UserSerializer
-    permission_classes = [IsAuthenticated, IsCompanyAdmin]
+    permission_classes = [IsAuthenticated, IsAdminOrReadOnly]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     filterset_fields = ['role', 'company']
     search_fields = ['username', 'email', 'first_name', 'last_name']
