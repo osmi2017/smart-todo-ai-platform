@@ -2,6 +2,7 @@ services:
   postgres:
     image: postgres:14
     container_name: todo_ai_db
+    restart: unless-stopped
     environment:
       POSTGRES_DB: ${DB_NAME:-todo_ai}
       POSTGRES_USER: ${DB_USER:-postgres}
@@ -84,7 +85,10 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: todo_ai_backend
-    command: sh -c "python manage.py migrate --noinput && python manage.py runserver 0.0.0.0:8000"
+    command: sh -c "python manage.py migrate --noinput && daphne -b 0.0.0.0 -p 8000 core.asgi:application"
+    # Stripe and other secrets are read from the root .env file.
+    env_file:
+      - .env
     ports:
       - "8000:8000"
     environment:
@@ -94,6 +98,7 @@ services:
       DB_NAME: ${DB_NAME:-todo_ai}
       DB_USER: ${DB_USER:-postgres}
       DB_PASSWORD: ${DB_PASSWORD}
+      CORS_ALLOWED_ORIGINS: http://${APP_HOST:-localhost}:3000,http://127.0.0.1:3000
       REDIS_URL: redis://redis:6379/0
       KAFKA_ENABLED: "True"
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
@@ -117,6 +122,8 @@ services:
       start_period: 20s
     volumes:
       - ./backend:/app
+      # Stripe test key stored outside the repository, mounted read-only.
+      - ${STRIPE_SECRET_KEY_HOST_FILE:-/home/soro/Documents/stripe.txt}:/run/secrets/stripe_secret_key:ro
     networks:
       - todo_ai_network
 
@@ -323,6 +330,35 @@ services:
     networks:
       - todo_ai_network
 
+  kafka-dashboard-consumer:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: python manage.py consume_events dashboard
+    environment:
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in .env}
+      DB_HOST: postgres
+      DB_NAME: ${DB_NAME:-todo_ai}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD}
+      REDIS_URL: redis://redis:6379/0
+      KAFKA_ENABLED: "True"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_EVENTS_TOPIC: ${KAFKA_EVENTS_TOPIC:-smart-todo.events}
+      KAFKA_DEAD_LETTER_TOPIC: ${KAFKA_DEAD_LETTER_TOPIC:-smart-todo.events.dlq}
+    depends_on:
+      backend:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    volumes:
+      - ./backend:/app
+    networks:
+      - todo_ai_network
+
   ml-service:
     build:
       context: ./ml-service
@@ -372,7 +408,7 @@ services:
       - "4000:4000"
     environment:
       PORT: 4000
-      FRONTEND_URL: http://10.0.0.5:3000
+      FRONTEND_URL: http://${APP_HOST:-localhost}:3000
       KAFKA_ENABLED: "True"
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       KAFKA_TOPIC: ${KAFKA_EVENTS_TOPIC:-smart-todo.events}
@@ -391,11 +427,6 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
     container_name: todo_ai_frontend
-    environment:
-      REACT_APP_API_URL: http://10.0.0.5:8000/api
-      REACT_APP_WS_URL: ws://10.0.0.5:8000
-      REACT_APP_ML_URL: http://10.0.0.5:5001
-      REACT_APP_MEETING_SERVICE_URL: http://10.0.0.5:4000
     ports:
       - "3000:3000"
     depends_on:

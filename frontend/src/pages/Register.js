@@ -20,16 +20,23 @@ import {
   Icon,
   HStack,
   VStack,
+  Radio,
+  RadioGroup,
+  Select,
   useBreakpointValue,
 } from '@chakra-ui/react';
 import { FiEye, FiEyeOff, FiCpu, FiZap, FiShield, FiCheckCircle } from 'react-icons/fi';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
+import { useQuery } from 'react-query';
+import { useTranslation } from 'react-i18next';
 import { useAuth } from '../context/AuthContext';
+import { getPublicCompanies } from '../services/companyService';
 
 const Register = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [companyMode, setCompanyMode] = useState('create');
   const [formData, setFormData] = useState({
     username: '',
     email: '',
@@ -37,12 +44,22 @@ const Register = () => {
     password2: '',
     first_name: '',
     last_name: '',
+    company_name: '',
+    company_description: '',
+    company_id: '',
   });
   const [errors, setErrors] = useState({});
 
   const navigate = useNavigate();
   const toast = useToast();
   const { register } = useAuth();
+  const { t } = useTranslation();
+
+  const { data: companies = [], isLoading: companiesLoading } = useQuery(
+    'public-companies',
+    getPublicCompanies,
+    { staleTime: 5 * 60 * 1000, enabled: companyMode === 'select' }
+  );
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -54,15 +71,20 @@ const Register = () => {
 
   const validateForm = () => {
     const newErrors = {};
-    if (!formData.username) newErrors.username = "Nom d'utilisateur requis";
-    else if (formData.username.length < 3) newErrors.username = "Minimum 3 caractères";
-    if (!formData.email) newErrors.email = "Email requis";
-    else if (!/\S+@\S+\.\S+/.test(formData.email)) newErrors.email = "Email invalide";
-    if (!formData.password) newErrors.password = "Mot de passe requis";
-    else if (formData.password.length < 6) newErrors.password = "Minimum 6 caractères";
-    if (!formData.password2) newErrors.password2 = "Confirmation requise";
+    if (!formData.username) newErrors.username = t('auth.usernameRequired');
+    else if (formData.username.length < 3) newErrors.username = t('auth.usernameMinLength');
+    if (!formData.email) newErrors.email = t('auth.emailRequired');
+    else if (!/\S+@\S+\.\S+/.test(formData.email)) newErrors.email = t('auth.emailInvalid');
+    if (!formData.password) newErrors.password = t('auth.passwordRequired');
+    else if (formData.password.length < 6) newErrors.password = t('auth.passwordMinLength');
+    if (!formData.password2) newErrors.password2 = t('auth.confirmationRequired');
     else if (formData.password !== formData.password2) {
-      newErrors.password2 = "Les mots de passe ne correspondent pas";
+      newErrors.password2 = t('auth.passwordsNoMatch');
+    }
+    if (companyMode === 'create') {
+      if (!formData.company_name.trim()) newErrors.company_name = t('auth.companyNameRequired');
+    } else if (!formData.company_id) {
+      newErrors.company_id = t('auth.companySelectRequired');
     }
     return newErrors;
   };
@@ -75,11 +97,19 @@ const Register = () => {
       return;
     }
     setIsLoading(true);
-    const result = await register(formData);
+    const { username, email, password, password2, first_name, last_name } = formData;
+    const payload = { username, email, password, password2, first_name, last_name };
+    if (companyMode === 'create') {
+      payload.company_name = formData.company_name.trim();
+      payload.company_description = formData.company_description.trim();
+    } else {
+      payload.company_id = Number(formData.company_id);
+    }
+    const result = await register(payload);
     if (result.success) {
       toast({
-        title: 'Inscription réussie',
-        description: 'Vous pouvez maintenant vous connecter',
+        title: t('auth.registerSuccess'),
+        description: t('auth.registerSuccessDesc'),
         status: 'success',
         duration: 3000,
         isClosable: true,
@@ -90,9 +120,9 @@ const Register = () => {
   };
 
   const features = [
-    { icon: FiZap, text: 'Gestion intelligente des tâches' },
-    { icon: FiShield, text: 'Sécurité multi-tenant' },
-    { icon: FiCheckCircle, text: 'Analytics et prédictions IA' },
+    { icon: FiZap, text: t('auth.features.taskManagement') },
+    { icon: FiShield, text: t('auth.features.multiTenant') },
+    { icon: FiCheckCircle, text: t('auth.features.ai') },
   ];
 
   const inputProps = {
@@ -153,10 +183,10 @@ const Register = () => {
 
           <VStack spacing={3} textAlign="center">
             <Heading color="white" fontSize="3xl" fontWeight="700">
-              SmartTodoAI
+              Promis AI
             </Heading>
             <Text color="whiteAlpha.800" fontSize="lg" maxW="sm">
-              Rejoignez des milliers d'équipes qui optimisent leur productivité
+              {t('auth.registerSubtitle')}
             </Text>
           </VStack>
 
@@ -205,16 +235,16 @@ const Register = () => {
               <Icon as={FiCpu} color="white" boxSize={6} />
             </Box>
             <Heading size="xl" fontWeight="700">
-              SmartTodoAI
+              Promis AI
             </Heading>
           </HStack>
 
           <VStack spacing={2} mb={8} textAlign="center">
             <Heading size="xl" fontWeight="700" color="gray.800">
-              Créer un compte
+              {t('auth.createAccount')}
             </Heading>
             <Text color="gray.500" fontSize="md">
-              Commencez à gérer vos projets intelligemment
+              {t('auth.registerSubtitleDesc')}
             </Text>
           </VStack>
 
@@ -223,7 +253,7 @@ const Register = () => {
               <Stack spacing={5}>
                 <HStack spacing={4}>
                   <FormControl isRequired isInvalid={!!errors.first_name}>
-                    <FormLabel fontSize="sm" fontWeight="500" color="gray.700">Prénom</FormLabel>
+                    <FormLabel fontSize="sm" fontWeight="500" color="gray.700">{t('auth.firstName')}</FormLabel>
                     <Input
                       name="first_name"
                       value={formData.first_name}
@@ -234,7 +264,7 @@ const Register = () => {
                     <FormErrorMessage>{errors.first_name}</FormErrorMessage>
                   </FormControl>
                   <FormControl isRequired isInvalid={!!errors.last_name}>
-                    <FormLabel fontSize="sm" fontWeight="500" color="gray.700">Nom</FormLabel>
+                    <FormLabel fontSize="sm" fontWeight="500" color="gray.700">{t('auth.lastName')}</FormLabel>
                     <Input
                       name="last_name"
                       value={formData.last_name}
@@ -246,8 +276,77 @@ const Register = () => {
                   </FormControl>
                 </HStack>
 
+                <FormControl>
+                  <FormLabel fontSize="sm" fontWeight="500" color="gray.700">
+                    {t('auth.companySetup')}
+                  </FormLabel>
+                  <RadioGroup value={companyMode} onChange={setCompanyMode}>
+                    <Stack direction={{ base: 'column', sm: 'row' }} spacing={4}>
+                      <Radio value="create" colorScheme="brand">
+                        {t('auth.createCompany')}
+                      </Radio>
+                      <Radio value="select" colorScheme="brand">
+                        {t('auth.selectCompany')}
+                      </Radio>
+                    </Stack>
+                  </RadioGroup>
+                </FormControl>
+
+                {companyMode === 'create' ? (
+                  <>
+                    <FormControl isRequired isInvalid={!!errors.company_name}>
+                      <FormLabel fontSize="sm" fontWeight="500" color="gray.700">
+                        {t('auth.companyName')}
+                      </FormLabel>
+                      <Input
+                        name="company_name"
+                        value={formData.company_name}
+                        onChange={handleChange}
+                        placeholder={t('auth.companyNamePlaceholder')}
+                        {...inputProps}
+                      />
+                      <FormErrorMessage>{errors.company_name}</FormErrorMessage>
+                    </FormControl>
+                    <FormControl>
+                      <FormLabel fontSize="sm" fontWeight="500" color="gray.700">
+                        {t('auth.companyDescription')}
+                      </FormLabel>
+                      <Input
+                        name="company_description"
+                        value={formData.company_description}
+                        onChange={handleChange}
+                        placeholder={t('auth.companyDescriptionPlaceholder')}
+                        {...inputProps}
+                      />
+                    </FormControl>
+                  </>
+                ) : (
+                  <FormControl isRequired isInvalid={!!errors.company_id}>
+                    <FormLabel fontSize="sm" fontWeight="500" color="gray.700">
+                      {t('auth.company')}
+                    </FormLabel>
+                    <Select
+                      name="company_id"
+                      placeholder={companiesLoading ? t('auth.loadingCompanies') : t('auth.selectCompanyPlaceholder')}
+                      value={formData.company_id}
+                      onChange={handleChange}
+                      isDisabled={companiesLoading}
+                      size="lg"
+                      bg="gray.50"
+                      borderColor="gray.200"
+                    >
+                      {companies.map((company) => (
+                        <option key={company.id} value={company.id}>
+                          {company.name}
+                        </option>
+                      ))}
+                    </Select>
+                    <FormErrorMessage>{errors.company_id}</FormErrorMessage>
+                  </FormControl>
+                )}
+
                 <FormControl isRequired isInvalid={!!errors.username}>
-                  <FormLabel fontSize="sm" fontWeight="500" color="gray.700">Nom d'utilisateur</FormLabel>
+                  <FormLabel fontSize="sm" fontWeight="500" color="gray.700">{t('auth.username')}</FormLabel>
                   <Input
                     name="username"
                     value={formData.username}
@@ -259,7 +358,7 @@ const Register = () => {
                 </FormControl>
 
                 <FormControl isRequired isInvalid={!!errors.email}>
-                  <FormLabel fontSize="sm" fontWeight="500" color="gray.700">Email</FormLabel>
+                  <FormLabel fontSize="sm" fontWeight="500" color="gray.700">{t('auth.email')}</FormLabel>
                   <Input
                     name="email"
                     type="email"
@@ -272,7 +371,7 @@ const Register = () => {
                 </FormControl>
 
                 <FormControl isRequired isInvalid={!!errors.password}>
-                  <FormLabel fontSize="sm" fontWeight="500" color="gray.700">Mot de passe</FormLabel>
+                  <FormLabel fontSize="sm" fontWeight="500" color="gray.700">{t('auth.password')}</FormLabel>
                   <InputGroup size="lg">
                     <Input
                       name="password"
@@ -296,7 +395,7 @@ const Register = () => {
                 </FormControl>
 
                 <FormControl isRequired isInvalid={!!errors.password2}>
-                  <FormLabel fontSize="sm" fontWeight="500" color="gray.700">Confirmer le mot de passe</FormLabel>
+                  <FormLabel fontSize="sm" fontWeight="500" color="gray.700">{t('auth.confirmPassword')}</FormLabel>
                   <InputGroup size="lg">
                     <Input
                       name="password2"
@@ -325,7 +424,7 @@ const Register = () => {
                   fontSize="md"
                   fontWeight="600"
                   isLoading={isLoading}
-                  loadingText="Inscription..."
+                  loadingText={t('auth.registerLoading')}
                   bgGradient="linear(135deg, brand.500, brand.600)"
                   color="white"
                   _hover={{
@@ -336,14 +435,14 @@ const Register = () => {
                   _active={{ transform: 'translateY(0)' }}
                   w="full"
                 >
-                  S'inscrire
+                  {t('auth.registerButton')}
                 </Button>
               </Stack>
             </form>
 
             <VStack spacing={3} mt={6}>
               <Text fontSize="sm" color="gray.500">
-                Déjà un compte ?{' '}
+                {t('auth.hasAccount')}{' '}
                 <Link
                   as={RouterLink}
                   to="/login"
@@ -351,7 +450,7 @@ const Register = () => {
                   fontWeight="600"
                   _hover={{ color: 'brand.600', textDecoration: 'underline' }}
                 >
-                  Se connecter
+                  {t('auth.loginRedirect')}
                 </Link>
               </Text>
             </VStack>

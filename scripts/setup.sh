@@ -1,6 +1,6 @@
 #!/bin/bash
 
-echo "🚀 Configuration du projet Smart Todo AI Platform"
+echo "🚀 Configuration du projet Promis AI"
 
 # Créer environnement virtuel backend
 echo "📦 Création environnement virtuel backend..."

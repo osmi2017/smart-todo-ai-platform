@@ -59,6 +59,16 @@ class EventTypes:
     FILE_UPLOADED = 'file.uploaded'
     FILE_SHARED = 'file.shared'
     FILE_DELETED = 'file.deleted'
+    MISSION_SUBMITTED = 'mission.submitted'
+    MISSION_APPROVED = 'mission.approved'
+    MISSION_REJECTED = 'mission.rejected'
+    MISSION_RESUBMITTED = 'mission.resubmitted'
+    MISSION_STARTED = 'mission.started'
+    MISSION_CANCELLED = 'mission.cancelled'
+    MISSION_REPORT_SUBMITTED = 'mission.report_submitted'
+    MISSION_ADVANCE_RECORDED = 'mission.advance_recorded'
+    MISSION_EXPENSE_JUSTIFIED = 'mission.expense_justified'
+    MISSION_SETTLED = 'mission.settled'
 
 
 def emit_event(

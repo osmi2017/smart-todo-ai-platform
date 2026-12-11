@@ -63,7 +63,7 @@ INSTALLED_APPS = [
     
     # Local apps
     'api',
-    #'channels',
+    'channels',
     
 ]
 
@@ -96,6 +96,7 @@ MIDDLEWARE = [
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'api.middleware.TenantMiddleware',
+    'api.middleware.SubscriptionAccessMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
@@ -184,6 +185,35 @@ REST_FRAMEWORK = {
 # JWT settings
 JWT_SECRET_KEY = os.getenv('JWT_SECRET_KEY', SECRET_KEY)
 JWT_EXPIRATION_DELTA = timedelta(days=7)
+
+# Stripe subscriptions
+# The secret key can be set directly or read from a file (useful for a local
+# test key stored outside the repository).
+STRIPE_SECRET_KEY = os.getenv('STRIPE_SECRET_KEY', '').strip()
+STRIPE_SECRET_KEY_FILE = os.getenv('STRIPE_SECRET_KEY_FILE', '').strip()
+if not STRIPE_SECRET_KEY and STRIPE_SECRET_KEY_FILE:
+    try:
+        STRIPE_SECRET_KEY = Path(STRIPE_SECRET_KEY_FILE).expanduser().read_text(
+            encoding='utf-8'
+        ).strip()
+    except OSError:
+        STRIPE_SECRET_KEY = ''
+# Refuse live keys by default: this stack is configured for Stripe test mode.
+STRIPE_ALLOW_LIVE = os.getenv('STRIPE_ALLOW_LIVE', 'False') == 'True'
+STRIPE_WEBHOOK_SECRET = os.getenv('STRIPE_WEBHOOK_SECRET', '').strip()
+STRIPE_SUCCESS_URL = os.getenv(
+    'STRIPE_SUCCESS_URL', 'http://localhost:3000/billing/success'
+)
+STRIPE_CANCEL_URL = os.getenv(
+    'STRIPE_CANCEL_URL', 'http://localhost:3000/billing/cancel'
+)
+STRIPE_PORTAL_RETURN_URL = os.getenv(
+    'STRIPE_PORTAL_RETURN_URL', 'http://localhost:3000/billing'
+)
+
+# Free trial granted automatically when a company is created.
+TRIAL_DAYS = int(os.getenv('TRIAL_DAYS', '30'))
+TRIAL_PLAN = os.getenv('TRIAL_PLAN', 'team')
 
 # CORS settings
 CORS_ALLOWED_ORIGINS = os.getenv('CORS_ALLOWED_ORIGINS', 'http://localhost:3000,http://127.0.0.1:3000').split(',')

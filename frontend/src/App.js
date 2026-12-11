@@ -16,8 +16,12 @@ import TaskDetail from './pages/TaskDetail';
 import TaskForm from './pages/TaskForm';  // ← IMPORT AJOUTÉ
 import Kanban from './pages/Kanban';
 import Milestones from './pages/Milestones';  // ← IMPORT AJOUTÉ
+import MilestoneDetail from './pages/MilestoneDetail';  // ← IMPORT AJOUTÉ
 import Profile from './pages/Profile';
 import Analytics from './pages/Analytics';
+import Billing from './pages/Billing';
+import BillingSuccess from './pages/BillingSuccess';
+import BillingCancel from './pages/BillingCancel';
 import Meetings from './pages/Meetings';
 import MeetingDetail from './pages/MeetingDetail';
 import MeetingForm from './pages/MeetingForm';
@@ -27,8 +31,14 @@ import Missions from './pages/Missions';
 import MissionForm from './pages/MissionForm';
 import MissionDetail from './pages/MissionDetail';
 import CompanyManagement from './pages/admin/CompanyManagement';
+import MissionSettings from './pages/admin/MissionSettings';
 import GroupManagement from './pages/admin/GroupManagement';
 import UserManagement from './pages/admin/UserManagement';
+import FleetDashboard from './pages/parc/FleetDashboard';
+import Vehicles from './pages/parc/Vehicles';
+import Maintenance from './pages/parc/Maintenance';
+import Fuel from './pages/parc/Fuel';
+import Drivers from './pages/parc/Drivers';
 
 // Components
 import Layout from './components/Layout';
@@ -175,18 +185,29 @@ function App() {
                   <Route path="tasks/:id/edit" element={<TaskForm />} />  {/* ← Route pour édition */}
                   <Route path="kanban" element={<Kanban />} />
                   <Route path="milestones" element={<Milestones />} />
+                 <Route path="milestones/:id" element={<MilestoneDetail />} />
                   <Route path="meetings" element={<Meetings />} />
                   <Route path="meetings/create" element={<MeetingForm />} />
                   <Route path="meetings/:id" element={<MeetingDetail />} />
                   <Route path="meetings/:id/edit" element={<MeetingForm />} />
                   <Route path="meetings/:id/video" element={<VideoMeeting />} />
                   <Route path="files" element={<Files />} />
+                  <Route path="company" element={<CompanyManagement profileOnly />} />
                   <Route path="missions" element={<Missions />} />
                   <Route path="missions/create" element={<MissionForm />} />
                   <Route path="missions/:id" element={<MissionDetail />} />
                   <Route path="missions/:id/edit" element={<MissionForm />} />
                   <Route path="analytics" element={<Analytics />} />
+                  <Route path="billing" element={<Billing />} />
+                  <Route path="billing/success" element={<BillingSuccess />} />
+                  <Route path="billing/cancel" element={<BillingCancel />} />
+                  <Route path="parc" element={<FleetDashboard />} />
+                  <Route path="parc/vehicles" element={<Vehicles />} />
+                  <Route path="parc/maintenance" element={<Maintenance />} />
+                  <Route path="parc/fuel" element={<Fuel />} />
+                  <Route path="parc/drivers" element={<Drivers />} />
                   <Route path="admin/companies" element={<CompanyManagement />} />
+                  <Route path="admin/mission-settings" element={<MissionSettings />} />
                   <Route path="admin/groups" element={<GroupManagement />} />
                   <Route path="admin/users" element={<UserManagement />} />
                   /*<Route path="profile" element={<Profile />} />*/

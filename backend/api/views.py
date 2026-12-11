@@ -9,20 +9,21 @@ from django.utils import timezone
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.views import APIView
 
-from .models import User, Project, Milestone, Task, ActivityLog, Company, CompanyGroup, Notification
+from .models import User, Project, Milestone, Task, ActivityLog, Company, CompanyGroup, Notification, Meeting, File
 from .serializers import (
     UserSerializer, UserRegisterSerializer, UserLoginSerializer,
     ProjectSerializer, MilestoneSerializer, TaskSerializer, 
     TaskDetailSerializer, ActivityLogSerializer, UserSimpleSerializer,
-    CompanySerializer, CompanyGroupSerializer, CompanyGroupDetailSerializer,
+    CompanySerializer, CompanyMinimalSerializer, CompanyGroupSerializer, CompanyGroupDetailSerializer,
     CompanyGroupMinimalSerializer, NotificationSerializer,
 )
 from .permissions import (
-    IsOwnerOrReadOnly, IsSuperAdmin,
-    IsCompanyAdmin,
+    IsAdminOrReadOnly, IsOwnerOrReadOnly,
 )
 from .events import EventTypes, emit_event, event_actor
 from .mixins import ActivityLogMixin
@@ -48,21 +49,31 @@ class AuthViewSet(viewsets.GenericViewSet):
                     actor=user,
                     company=user.company,
                 )
+            message = 'Inscription réussie'
+            if user.approval_status == 'pending':
+                message = "Inscription réussie. Votre compte est en attente d'approbation par l'administrateur de l'entreprise."
             return Response({
                 'user': UserSerializer(user).data,
-                'message': 'Inscription réussie'
+                'approval_status': user.approval_status,
+                'message': message,
             }, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     @action(detail=False, methods=['get'])
+    def companies(self, request):
+        """Liste publique des entreprises activées, pour l'inscription."""
+        companies = Company.objects.filter(is_active=True).order_by('name')
+        return Response(CompanyMinimalSerializer(companies, many=True).data)
+
+    @action(detail=False, methods=['get'])
     def users(self, request):
-        """List users, scoped by company for admins"""
+        """List selectable users, always scoped to the caller's company."""
         if not request.user.is_authenticated:
             return Response({'error': 'Non authentifié'}, status=status.HTTP_401_UNAUTHORIZED)
         user = request.user
         if user.role == 'superadmin':
             qs = User.objects.all()
-        elif user.role == 'admin' and user.company:
+        elif user.company:
             qs = User.objects.filter(company=user.company)
         else:
             return Response({'error': 'Accès refusé'}, status=status.HTTP_403_FORBIDDEN)
@@ -576,7 +587,10 @@ class TaskViewSet(ActivityLogMixin, viewsets.ModelViewSet):
     def dashboard(self, request):
         user = request.user
         today = timezone.now().date()
-        week_start = today - timedelta(days=today.weekday())
+        time_range = request.query_params.get('time_range', 'week')
+
+        range_days = {'week': 7, 'month': 30, 'year': 365}.get(time_range, 7)
+        since_date = today - timedelta(days=range_days)
 
         tasks = self.get_queryset()
         if user.role == 'superadmin':
@@ -590,6 +604,12 @@ class TaskViewSet(ActivityLogMixin, viewsets.ModelViewSet):
             ).filter(company=user.company).distinct()
         else:
             projects = Project.objects.none()
+
+        tasks_activity = tasks.filter(
+            Q(created_at__date__gte=since_date) |
+            Q(updated_at__date__gte=since_date) |
+            Q(completed_at__date__gte=since_date)
+        )
 
         total_tasks = tasks.count()
         completed_tasks = tasks.filter(status='completed').count()
@@ -608,20 +628,44 @@ class TaskViewSet(ActivityLogMixin, viewsets.ModelViewSet):
         )
 
         day_names = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim']
-        weekly_activity = []
-        for i in range(7):
-            day_date = week_start + timedelta(days=i)
-            count = tasks.filter(updated_at__date=day_date).count()
-            weekly_activity.append({'day': day_names[i], 'tasks': count})
+        month_names = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Aoû', 'Sep', 'Oct', 'Nov', 'Déc']
+
+        def activity_on(day):
+            return Q(created_at__date=day) | Q(updated_at__date=day) | Q(completed_at__date=day)
+
+        if time_range == 'week':
+            activity_period = 7
+            activity_start = today - timedelta(days=today.weekday())
+            weekly_activity = []
+            for i in range(activity_period):
+                day_date = activity_start + timedelta(days=i)
+                count = tasks_activity.filter(activity_on(day_date)).count()
+                weekly_activity.append({'day': day_names[i], 'tasks': count})
+        elif time_range == 'month':
+            weekly_activity = []
+            for i in range(30):
+                day_date = today - timedelta(days=29 - i)
+                count = tasks_activity.filter(activity_on(day_date)).count()
+                weekly_activity.append({'day': day_date.strftime('%d/%m'), 'tasks': count})
+        else:
+            weekly_activity = []
+            for i in range(12):
+                month_date = today - timedelta(days=30 * (11 - i))
+                month_start = month_date.replace(day=1)
+                month_end = (month_start + timedelta(days=32)).replace(day=1) - timedelta(days=1)
+                count = tasks_activity.filter(
+                    Q(created_at__date__gte=month_start, created_at__date__lte=month_end) |
+                    Q(updated_at__date__gte=month_start, updated_at__date__lte=month_end) |
+                    Q(completed_at__date__gte=month_start, completed_at__date__lte=month_end),
+                ).count()
+                weekly_activity.append({'day': month_names[(month_start.month - 1) % 12], 'tasks': count})
 
         project_progress = []
-        for proj in projects[:8]:
-            proj_tasks = proj.tasks.count()
-            proj_completed = proj.tasks.filter(status='completed').count()
-            progress = round((proj_completed / proj_tasks * 100) if proj_tasks > 0 else 0)
+        for proj in projects.order_by('-updated_at')[:8]:
             project_progress.append({
+                'id': proj.id,
                 'name': proj.name,
-                'progress': progress,
+                'progress': round(proj.progress),
                 'color': proj.color or '#4299E1',
             })
 
@@ -661,7 +705,7 @@ class TaskViewSet(ActivityLogMixin, viewsets.ModelViewSet):
             ).data,
 
             'recent_activities': ActivityLogSerializer(
-                ActivityLog.objects.filter(user=user)[:20],
+                ActivityLog.objects.filter(user=user, created_at__date__gte=since_date)[:20],
                 many=True
             ).data,
 
@@ -687,7 +731,6 @@ class TaskViewSet(ActivityLogMixin, viewsets.ModelViewSet):
             start_date = today - timedelta(days=7)
 
         tasks = self.get_queryset()
-        period_tasks = tasks.filter(created_at__date__gte=start_date)
         if user.role == 'superadmin':
             projects = Project.objects.all()
         elif user.role == 'admin' and user.company:
@@ -700,20 +743,20 @@ class TaskViewSet(ActivityLogMixin, viewsets.ModelViewSet):
         else:
             projects = Project.objects.none()
 
-        total = period_tasks.count()
-        completed = period_tasks.filter(status='completed').count()
+        total = tasks.count()
+        completed = tasks.filter(status='completed').count()
         completion_rate = round((completed / total * 100) if total > 0 else 0)
 
-        avg_time = period_tasks.filter(
+        avg_time = tasks.filter(
             actual_time__isnull=False
         ).aggregate(Avg('actual_time'))['actual_time__avg'] or 0
 
-        delayed_count = period_tasks.filter(
+        delayed_count = tasks.filter(
             deadline__lt=today,
             status__in=['todo', 'in_progress', 'blocked']
         ).count()
 
-        ml_tasks = period_tasks.filter(predicted_priority__isnull=False)
+        ml_tasks = tasks.filter(predicted_priority__isnull=False)
         ml_total = ml_tasks.count()
         if ml_total > 0:
             ml_correct = ml_tasks.filter(predicted_priority=F('priority')).count()
@@ -734,10 +777,10 @@ class TaskViewSet(ActivityLogMixin, viewsets.ModelViewSet):
             })
 
         priority_data = [
-            {'name': 'Basse', 'value': period_tasks.filter(priority=1).count(), 'color': '#718096'},
-            {'name': 'Moyenne', 'value': period_tasks.filter(priority=2).count(), 'color': '#4299E1'},
-            {'name': 'Haute', 'value': period_tasks.filter(priority=3).count(), 'color': '#ED8936'},
-            {'name': 'Critique', 'value': period_tasks.filter(priority=4).count(), 'color': '#F56565'},
+            {'name': 'Basse', 'value': tasks.filter(priority=1).count(), 'color': '#718096'},
+            {'name': 'Moyenne', 'value': tasks.filter(priority=2).count(), 'color': '#4299E1'},
+            {'name': 'Haute', 'value': tasks.filter(priority=3).count(), 'color': '#ED8936'},
+            {'name': 'Critique', 'value': tasks.filter(priority=4).count(), 'color': '#F56565'},
         ]
 
         project_data = []
@@ -757,7 +800,7 @@ class TaskViewSet(ActivityLogMixin, viewsets.ModelViewSet):
         ).distinct()
         user_performance = []
         for member in members[:20]:
-            member_tasks = period_tasks.filter(assigned_to=member)
+            member_tasks = tasks.filter(assigned_to=member)
             m_total = member_tasks.count()
             m_completed = member_tasks.filter(status='completed').count()
             m_delayed = member_tasks.filter(
@@ -826,16 +869,26 @@ class TaskViewSet(ActivityLogMixin, viewsets.ModelViewSet):
 
 
 class CompanyViewSet(viewsets.ModelViewSet):
-    """Only SuperAdmin can create/manage companies."""
+    """SuperAdmins manage all companies; company admins edit their own."""
     queryset = Company.objects.all()
     serializer_class = CompanySerializer
-    permission_classes = [IsAuthenticated, IsSuperAdmin]
+    permission_classes = [IsAuthenticated]
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ['name', 'slug']
     ordering_fields = ['name', 'created_at']
 
+    def get_queryset(self):
+        user = self.request.user
+        if user.role == 'superadmin':
+            return Company.objects.all()
+        if user.role == 'admin' and user.company:
+            return Company.objects.filter(pk=user.company.pk)
+        return Company.objects.none()
+
     @transaction.atomic
     def perform_create(self, serializer):
+        if self.request.user.role != 'superadmin':
+            raise PermissionDenied('Seul le superadministrateur peut créer une entreprise.')
         company = serializer.save()
         emit_event(
             EventTypes.COMPANY_CREATED,
@@ -845,6 +898,20 @@ class CompanyViewSet(viewsets.ModelViewSet):
             actor=self.request.user,
             company=company,
         )
+
+    def perform_update(self, serializer):
+        if self.request.user.role != 'superadmin':
+            restricted = set(serializer.validated_data) - {'name', 'slug', 'description'}
+            if restricted:
+                raise PermissionDenied(
+                    'Un administrateur d\'entreprise ne peut modifier que les informations de base.'
+                )
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        if self.request.user.role != 'superadmin':
+            raise PermissionDenied('Seul le superadministrateur peut supprimer une entreprise.')
+        instance.delete()
 
 
 class CompanyGroupViewSet(viewsets.ModelViewSet):
@@ -963,10 +1030,10 @@ class CompanyGroupViewSet(viewsets.ModelViewSet):
 
 
 class UserManagementViewSet(viewsets.ModelViewSet):
-    """Admin manages users within their company; SuperAdmin manages all."""
+    """Admins manage users; any authenticated user may list their company."""
     queryset = User.objects.all()
     serializer_class = UserSerializer
-    permission_classes = [IsAuthenticated, IsCompanyAdmin]
+    permission_classes = [IsAuthenticated, IsAdminOrReadOnly]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     filterset_fields = ['role', 'company']
     search_fields = ['username', 'email', 'first_name', 'last_name']
@@ -1040,5 +1107,154 @@ class UserManagementViewSet(viewsets.ModelViewSet):
             company=target_user.company,
         )
         return Response(UserSerializer(target_user).data)
+
+    @action(detail=False, methods=['get'])
+    def pending(self, request):
+        """Demandes d'accès en attente pour l'entreprise de l'administrateur."""
+        pending_users = self.get_queryset().filter(approval_status='pending')
+        return Response(UserSerializer(pending_users, many=True).data)
+
+    @action(detail=True, methods=['post'])
+    @transaction.atomic
+    def approve(self, request, pk=None):
+        target_user = self.get_object()
+        if target_user.approval_status != 'pending':
+            return Response(
+                {'error': "Ce compte n'est pas en attente d'approbation."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        new_role = request.data.get('role')
+        allowed_roles = ('superadmin', 'admin', 'user') if request.user.role == 'superadmin' else ('admin', 'user')
+        if new_role not in allowed_roles:
+            return Response({'error': 'Role invalide'}, status=status.HTTP_400_BAD_REQUEST)
+
+        previous_role = target_user.role
+        target_user.role = new_role
+        target_user.approval_status = 'approved'
+        target_user.reviewed_by = request.user
+        target_user.reviewed_at = timezone.now()
+        target_user.is_active = True
+        target_user.save()
+        emit_event(
+            EventTypes.USER_ROLE_CHANGED,
+            'user',
+            target_user.id,
+            {'user_id': target_user.id, 'previous_role': previous_role, 'new_role': new_role, 'approved': True},
+            actor=request.user,
+            company=target_user.company,
+        )
+        return Response(UserSerializer(target_user).data)
+
+    @action(detail=True, methods=['post'])
+    @transaction.atomic
+    def reject(self, request, pk=None):
+        target_user = self.get_object()
+        if target_user.approval_status != 'pending':
+            return Response(
+                {'error': "Ce compte n'est pas en attente d'approbation."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        target_user.approval_status = 'rejected'
+        target_user.reviewed_by = request.user
+        target_user.reviewed_at = timezone.now()
+        target_user.is_active = False
+        target_user.save()
+        return Response(UserSerializer(target_user).data)
+
+
+class GlobalSearchView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        q = request.query_params.get('q', '').strip()
+        if len(q) < 3:
+            return Response([])
+
+        user = request.user
+        results = []
+
+        tasks = Task.objects.all()
+        projects = Project.objects.all()
+        meetings = Meeting.objects.all()
+        files = File.objects.all()
+
+        if user.role != 'superadmin':
+            if user.role == 'admin' and user.company:
+                tasks = tasks.filter(project__company=user.company)
+                projects = projects.filter(company=user.company)
+                meetings = meetings.filter(
+                    Q(organizer__company=user.company) | Q(project__company=user.company)
+                ).distinct()
+                files = files.filter(company=user.company)
+            elif user.company:
+                user_groups = user.company_groups.all()
+                tasks = tasks.filter(
+                    Q(project__groups__in=user_groups) | Q(assigned_to=user) | Q(created_by=user)
+                ).filter(project__company=user.company).distinct()
+                projects = projects.filter(
+                    Q(groups__in=user_groups) | Q(owner=user) | Q(members=user)
+                ).filter(company=user.company).distinct()
+                meetings = meetings.filter(
+                    Q(organizer=user) | Q(participants__user=user)
+                ).distinct()
+                files = files.filter(
+                    Q(uploaded_by=user) | Q(shares__shared_with_user=user) |
+                    Q(shares__shared_with_group__in=user_groups)
+                ).filter(company=user.company).distinct()
+            else:
+                tasks = tasks.filter(assigned_to=user) | tasks.filter(created_by=user)
+                projects = projects.filter(Q(owner=user) | Q(members=user)).distinct()
+                meetings = meetings.filter(Q(organizer=user) | Q(participants__user=user)).distinct()
+                files = files.filter(uploaded_by=user).distinct()
+
+        for task in tasks.filter(
+            Q(title__icontains=q) | Q(description__icontains=q)
+        ).distinct()[:5]:
+            results.append({
+                'type': 'task',
+                'id': task.id,
+                'title': task.title,
+                'description': task.description[:120] if task.description else '',
+                'url': f'/tasks/{task.id}',
+                'badge': task.get_status_display() if hasattr(task, 'get_status_display') else task.status,
+            })
+
+        for project in projects.filter(
+            Q(name__icontains=q) | Q(description__icontains=q)
+        ).distinct()[:5]:
+            results.append({
+                'type': 'project',
+                'id': project.id,
+                'title': project.name,
+                'description': project.description[:120] if project.description else '',
+                'url': f'/projects/{project.id}',
+                'badge': project.get_status_display() if hasattr(project, 'get_status_display') else project.status,
+            })
+
+        for meeting in meetings.filter(
+            Q(title__icontains=q) | Q(description__icontains=q)
+        ).distinct()[:5]:
+            results.append({
+                'type': 'meeting',
+                'id': meeting.id,
+                'title': meeting.title,
+                'description': meeting.description[:120] if meeting.description else '',
+                'url': f'/meetings/{meeting.id}',
+                'badge': meeting.get_status_display() if hasattr(meeting, 'get_status_display') else meeting.status,
+            })
+
+        for file_obj in files.filter(
+            Q(name__icontains=q) | Q(description__icontains=q)
+        ).distinct()[:5]:
+            results.append({
+                'type': 'file',
+                'id': file_obj.id,
+                'title': file_obj.name,
+                'description': file_obj.description[:120] if file_obj.description else '',
+                'url': f'/files/{file_obj.id}',
+                'badge': file_obj.mime_type if file_obj.mime_type else '',
+            })
+
+        return Response(results)
 
 

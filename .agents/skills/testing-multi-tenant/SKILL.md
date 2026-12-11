@@ -1,9 +1,9 @@
 ---
 name: testing-smart-todo-ai-platform
-description: Test the Smart Todo AI Platform end-to-end. Use when verifying multi-tenant, RBAC, dashboard, analytics, or project management changes.
+description: Test the Promis AI platform end-to-end. Use when verifying multi-tenant, RBAC, dashboard, analytics, or project management changes.
 ---
 
-# Testing Smart Todo AI Platform
+# Testing Promis AI
 
 ## Local Dev Setup
 

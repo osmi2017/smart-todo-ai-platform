@@ -36,15 +36,28 @@ import {
   FiMap,
   FiChevronLeft,
   FiChevronRight,
+  FiTruck,
+  FiTool,
+  FiDroplet,
+  FiUserCheck,
+  FiChevronDown,
+  FiCreditCard,
+  FiLock,
 } from 'react-icons/fi';
+import { useTranslation } from 'react-i18next';
 import { useAuth } from '../context/AuthContext';
 import { useQuery } from 'react-query';
 import { useTaskService } from '../services/taskService';
+import { useProjectService } from '../services/projectService';
+import { useSubscriptionAccess } from '../hooks/useSubscriptionAccess';
 
 const Sidebar = ({ collapsed, onToggle, isMobile, isOpen, onClose }) => {
   const location = useLocation();
+  const { t } = useTranslation();
   const { user, isAdmin, isSuperAdmin, company } = useAuth();
   const taskService = useTaskService();
+  const projectService = useProjectService();
+  const { isLoading: isSubscriptionLoading, isLocked: isMenuLocked } = useSubscriptionAccess();
   const bgColor = useColorModeValue('white', 'gray.900');
   const borderColor = useColorModeValue('gray.100', 'gray.800');
   const hoverBg = useColorModeValue('gray.50', 'gray.800');
@@ -53,30 +66,54 @@ const Sidebar = ({ collapsed, onToggle, isMobile, isOpen, onClose }) => {
   const textColor = useColorModeValue('gray.600', 'gray.300');
   const mutedColor = useColorModeValue('gray.400', 'gray.500');
 
-  // Fetch real task count
+  const canLoadWorkspaceData = !isMenuLocked && !isSubscriptionLoading;
+
   const { data: tasks } = useQuery(
     'sidebar-task-count',
     () => taskService.getTasks(),
-    { staleTime: 2 * 60 * 1000 }
+    { staleTime: 2 * 60 * 1000, enabled: canLoadWorkspaceData }
   );
   const taskCount = Array.isArray(tasks) ? tasks.length : (tasks?.results?.length || 0);
 
+  const { data: projects } = useQuery(
+    'sidebar-project-count',
+    () => projectService.getProjects(),
+    { staleTime: 2 * 60 * 1000, enabled: canLoadWorkspaceData }
+  );
+  const projectCount = Array.isArray(projects) ? projects.length : (projects?.results?.length || 0);
+
+  const [parcOpen, setParcOpen] = useState(false);
+
+  useEffect(() => {
+    if (location.pathname.startsWith('/parc')) setParcOpen(true);
+  }, [location.pathname]);
+
   const menuItems = [
-    { path: '/dashboard', name: 'Tableau de bord', icon: FiHome },
-    { path: '/projects', name: 'Projets', icon: FiFolder },
-    { path: '/tasks', name: 'Tâches', icon: FiCheckSquare },
-    { path: '/kanban', name: 'Kanban', icon: FiColumns },
-    { path: '/milestones', name: 'Jalons', icon: FiCalendar },
-    { path: '/meetings', name: 'Meetings', icon: FiMic },
-    { path: '/files', name: 'Fichiers', icon: FiHardDrive },
-    { path: '/missions', name: 'Missions', icon: FiMap },
-    { path: '/analytics', name: 'Analytics', icon: FiBarChart2 },
+    { path: '/dashboard', name: t('sidebar.dashboard'), icon: FiHome },
+    { path: '/projects', name: t('sidebar.projects'), icon: FiFolder },
+    { path: '/tasks', name: t('sidebar.tasks'), icon: FiCheckSquare },
+    { path: '/kanban', name: t('sidebar.kanban'), icon: FiColumns },
+    { path: '/milestones', name: t('sidebar.milestones'), icon: FiCalendar },
+    { path: '/meetings', name: t('sidebar.meetings'), icon: FiMic },
+    { path: '/files', name: t('sidebar.files'), icon: FiHardDrive },
+    { path: '/missions', name: t('sidebar.missions'), icon: FiMap },
+    { path: '/analytics', name: t('sidebar.analytics'), icon: FiBarChart2 },
+    ...(isSuperAdmin ? [] : [{ path: '/billing', name: t('sidebar.billing'), icon: FiCreditCard }]),
+    { path: '/parc', name: t('sidebar.parc'), icon: FiTruck, isParent: true },
+    { path: '/parc/vehicles', name: t('sidebar.parcVehicles'), icon: FiTruck, nested: true, parent: '/parc' },
+    { path: '/parc/maintenance', name: t('sidebar.parcMaintenance'), icon: FiTool, nested: true, parent: '/parc' },
+    { path: '/parc/fuel', name: t('sidebar.parcFuel'), icon: FiDroplet, nested: true, parent: '/parc' },
+    { path: '/parc/drivers', name: t('sidebar.parcDrivers'), icon: FiUserCheck, nested: true, parent: '/parc' },
     ...(isAdmin ? [
-      { path: '/admin/users', name: 'Utilisateurs', icon: FiUsers },
-      { path: '/admin/groups', name: 'Groupes', icon: FiGrid },
+      { path: '/admin/users', name: t('sidebar.users'), icon: FiUsers },
+      { path: '/admin/groups', name: t('sidebar.groups'), icon: FiGrid },
+      { path: '/admin/mission-settings', name: t('sidebar.missionSettings'), icon: FiCreditCard },
+    ] : []),
+    ...(isAdmin && !isSuperAdmin ? [
+      { path: '/company', name: t('sidebar.company'), icon: FiBriefcase },
     ] : []),
     ...(isSuperAdmin ? [
-      { path: '/admin/companies', name: 'Entreprises', icon: FiBriefcase },
+      { path: '/admin/companies', name: t('sidebar.companies'), icon: FiBriefcase },
     ] : []),
   ];
 
@@ -84,7 +121,6 @@ const Sidebar = ({ collapsed, onToggle, isMobile, isOpen, onClose }) => {
 
   const SidebarContent = () => (
     <VStack spacing={0} align="stretch" h="100%">
-      {/* Logo */}
       <HStack
         spacing={3}
         px={collapsed ? 3 : 5}
@@ -106,10 +142,10 @@ const Sidebar = ({ collapsed, onToggle, isMobile, isOpen, onClose }) => {
         {!collapsed && (
           <Box>
             <Heading size="sm" fontWeight="700" color="gray.800">
-              SmartTodoAI
+              Promis AI
             </Heading>
             <Text fontSize="xs" color={mutedColor}>
-              Gestion de projets
+              {t('sidebar.projectManagement')}
             </Text>
           </Box>
         )}
@@ -117,7 +153,6 @@ const Sidebar = ({ collapsed, onToggle, isMobile, isOpen, onClose }) => {
 
       <Divider mx={4} borderColor={borderColor} />
 
-      {/* Menu items */}
       <VStack
         spacing={1}
         align="stretch"
@@ -130,13 +165,63 @@ const Sidebar = ({ collapsed, onToggle, isMobile, isOpen, onClose }) => {
           '&::-webkit-scrollbar-thumb': { background: 'gray.200', borderRadius: '24px' },
         }}
       >
+        {isMenuLocked && (
+          collapsed ? (
+            <Tooltip label={t('sidebar.subscriptionRequired')} placement="right" hasArrow>
+              <Box
+                mx="auto"
+                mb={2}
+                p={2}
+                borderRadius="lg"
+                bg="orange.50"
+                color="orange.600"
+                aria-label={t('sidebar.subscriptionRequired')}
+              >
+                <Icon as={FiLock} boxSize={4} />
+              </Box>
+            </Tooltip>
+          ) : (
+            <Box mx={1} mb={2} px={3} py={3} borderRadius="lg" bg="orange.50" color="orange.700">
+              <HStack spacing={2} mb={1}>
+                <Icon as={FiLock} boxSize={4} aria-hidden="true" />
+                <Text fontSize="xs" fontWeight="600">
+                  {t('sidebar.subscriptionRequired')}
+                </Text>
+              </HStack>
+              <Link
+                as={RouterLink}
+                to="/billing"
+                fontSize="xs"
+                fontWeight="600"
+                textDecoration="underline"
+              >
+                {t('sidebar.viewPlans')}
+              </Link>
+            </Box>
+          )
+        )}
+
         {menuItems.map((item) => {
+          if (item.nested) {
+            const isVisible = !collapsed && parcOpen && location.pathname.startsWith(item.parent);
+            if (!isVisible) return null;
+          }
           const isActive = location.pathname === item.path ||
             (item.path !== '/dashboard' && location.pathname.startsWith(item.path));
+          const isItemLocked = isMenuLocked && item.path !== '/billing';
           const MenuItemContent = (
             <HStack
               as={RouterLink}
               to={item.path}
+              onClick={(event) => {
+                if (isItemLocked) {
+                  event.preventDefault();
+                  return;
+                }
+                if (item.isParent) setParcOpen(!parcOpen);
+              }}
+              aria-disabled={isItemLocked || undefined}
+              tabIndex={isItemLocked ? -1 : undefined}
               spacing={3}
               px={collapsed ? 0 : 3}
               py={2.5}
@@ -145,9 +230,15 @@ const Sidebar = ({ collapsed, onToggle, isMobile, isOpen, onClose }) => {
               bg={isActive ? activeBg : 'transparent'}
               color={isActive ? activeColor : textColor}
               justify={collapsed ? 'center' : 'flex-start'}
+              cursor={isItemLocked ? 'not-allowed' : 'pointer'}
+              opacity={isItemLocked ? 0.45 : 1}
+              filter={isItemLocked ? 'blur(3px)' : 'none'}
+              userSelect={isItemLocked ? 'none' : 'auto'}
               _hover={{
-                bg: isActive ? activeBg : hoverBg,
-                color: isActive ? activeColor : 'gray.800',
+                bg: isItemLocked
+                  ? 'transparent'
+                  : item.isParent ? (parcOpen ? activeBg : hoverBg) : isActive ? activeBg : hoverBg,
+                color: isItemLocked ? textColor : isActive ? activeColor : 'gray.800',
                 textDecoration: 'none',
               }}
               transition="all 0.15s ease"
@@ -169,13 +260,18 @@ const Sidebar = ({ collapsed, onToggle, isMobile, isOpen, onClose }) => {
               {!collapsed && (
                 <Text
                   fontSize="sm"
-                  fontWeight={isActive ? '600' : '400'}
+                  fontWeight={isActive || (item.isParent && parcOpen) ? '600' : '400'}
                   whiteSpace="nowrap"
+                  flex="1"
                 >
                   {item.name}
                 </Text>
               )}
-              {!collapsed && item.name === 'Tâches' && taskCount > 0 && (
+              {!collapsed && item.isParent && (
+                <Icon as={FiChevronDown} boxSize={4} color={mutedColor}
+                  style={{ transform: parcOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
+              )}
+              {!collapsed && item.path === '/tasks' && taskCount > 0 && (
                 <Badge
                   colorScheme="red"
                   ml="auto"
@@ -184,6 +280,17 @@ const Sidebar = ({ collapsed, onToggle, isMobile, isOpen, onClose }) => {
                   px={2}
                 >
                   {taskCount > 99 ? '99+' : taskCount}
+                </Badge>
+              )}
+              {!collapsed && item.path === '/projects' && projectCount > 0 && (
+                <Badge
+                  colorScheme="blue"
+                  ml="auto"
+                  borderRadius="full"
+                  fontSize="xs"
+                  px={2}
+                >
+                  {projectCount > 99 ? '99+' : projectCount}
                 </Badge>
               )}
             </HStack>
@@ -201,7 +308,6 @@ const Sidebar = ({ collapsed, onToggle, isMobile, isOpen, onClose }) => {
 
       <Divider mx={4} borderColor={borderColor} />
 
-      {/* User info */}
       {user && (
         <HStack
           spacing={3}
@@ -237,15 +343,14 @@ const Sidebar = ({ collapsed, onToggle, isMobile, isOpen, onClose }) => {
     </VStack>
   );
 
-  // Mobile: render as Drawer content
   if (isMobile) {
     return <SidebarContent />;
   }
 
-  // Desktop: fixed sidebar
   return (
     <Box
       as="aside"
+      data-onboard="sidebar"
       position="fixed"
       left={0}
       top={0}
@@ -259,8 +364,6 @@ const Sidebar = ({ collapsed, onToggle, isMobile, isOpen, onClose }) => {
       display={{ base: 'none', lg: 'block' }}
     >
       <SidebarContent />
-
-      {/* Collapse toggle */}
       <IconButton
         icon={collapsed ? <FiChevronRight /> : <FiChevronLeft />}
         onClick={onToggle}

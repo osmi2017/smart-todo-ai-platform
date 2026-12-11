@@ -1,6 +1,7 @@
 import React, { createContext, useState, useContext, useEffect } from 'react';
 import axios from 'axios';
 import { useToast } from '@chakra-ui/react';
+import { API_URL } from '../utils/apiConfig';
 
 const AuthContext = createContext();
 
@@ -18,8 +19,6 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
   const [token, setToken] = useState(localStorage.getItem('token'));
   const toast = useToast();
-
-  const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000/api';
 
   // Configuration d'Axios avec le token
   const axiosInstance = axios.create({
@@ -128,11 +127,12 @@ export const AuthProvider = ({ children }) => {
   try {
     const response = await axios.post(`${API_URL}/auth/register/`, userData);
     
+    const isPending = response.data?.approval_status === 'pending';
     toast({
-      title: 'Inscription réussie',
-      description: 'Vous pouvez maintenant vous connecter',
-      status: 'success',
-      duration: 3000,
+      title: isPending ? 'Compte en attente d’approbation' : 'Inscription réussie',
+      description: response.data?.message || 'Vous pouvez maintenant vous connecter',
+      status: isPending ? 'info' : 'success',
+      duration: isPending ? 6000 : 3000,
     });
     
     return { success: true, data: response.data };

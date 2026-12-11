@@ -1,4 +1,5 @@
 import uuid
+from decimal import Decimal
 
 from django.contrib.auth.models import AbstractUser
 from django.core.validators import MaxValueValidator, MinValueValidator
@@ -104,10 +105,22 @@ class User(AbstractUser):
         ('user', 'User'),
     )
     
+    APPROVAL_CHOICES = (
+        ('approved', 'Approuvé'),
+        ('pending', 'En attente'),
+        ('rejected', 'Refusé'),
+    )
+
     role = models.CharField(max_length=20, choices=ROLE_CHOICES, default='user')
     company = models.ForeignKey(Company, on_delete=models.SET_NULL, null=True, blank=True, related_name='users')
+    approval_status = models.CharField(max_length=10, choices=APPROVAL_CHOICES, default='approved')
+    reviewed_by = models.ForeignKey(
+        'self', on_delete=models.SET_NULL, null=True, blank=True, related_name='reviewed_users'
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
     avatar = models.ImageField(upload_to='avatars/', null=True, blank=True)
     bio = models.TextField(max_length=500, blank=True)
+    phone = models.CharField(max_length=50, blank=True, default='')
     
     # Métriques pour ML
     avg_completion_time = models.FloatField(default=0, validators=[MinValueValidator(0)])
@@ -434,6 +447,16 @@ class Notification(models.Model):
         ('report_processing', 'Génération de rapport en cours'),
         ('report_ready', 'Rapport de projet prêt'),
         ('task_failed', 'Échec d\'une tâche en arrière-plan'),
+        ('mission_submitted', 'Mission soumise'),
+        ('mission_approved', 'Mission approuvée'),
+        ('mission_rejected', 'Mission rejetée'),
+        ('mission_resubmitted', 'Mission resoumise'),
+        ('mission_started', 'Mission démarrée'),
+        ('mission_cancelled', 'Mission annulée'),
+        ('mission_report_submitted', 'Rapport de mission soumis'),
+        ('mission_advance_recorded', 'Avance enregistrée'),
+        ('mission_expense_justified', 'Dépense justifiée'),
+        ('mission_settled', 'Mission réglée'),
     )
     
     recipient = models.ForeignKey(User, on_delete=models.CASCADE, related_name='notifications')
@@ -620,6 +643,25 @@ class MeetingActionItem(models.Model):
         return task
 
 
+class MeetingChatMessage(models.Model):
+    """Messages de chat persistés d'une réunion vidéo"""
+    meeting = models.ForeignKey(Meeting, on_delete=models.CASCADE, related_name='chat_messages')
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='meeting_chat_messages')
+    message = models.TextField(blank=True)
+    file = models.ForeignKey('File', on_delete=models.SET_NULL, null=True, blank=True, related_name='chat_messages')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'meeting_chat_messages'
+        ordering = ['created_at']
+        indexes = [
+            models.Index(fields=['meeting', 'created_at']),
+        ]
+
+    def __str__(self):
+        return f"Chat {self.user.username} -> {self.meeting.title}"
+
+
 def file_upload_path(instance, filename):
     return f'files/company_{instance.company_id}/{filename}'
 
@@ -634,6 +676,9 @@ class File(models.Model):
     size_bytes = models.BigIntegerField()
     company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name='files')
     uploaded_by = models.ForeignKey('User', on_delete=models.CASCADE, related_name='uploaded_files')
+    meeting = models.ForeignKey(Meeting, on_delete=models.SET_NULL, null=True, blank=True, related_name='files')
+    mission = models.ForeignKey('Mission', on_delete=models.SET_NULL, null=True, blank=True, related_name='files')
+    category = models.CharField(max_length=30, blank=True, default='')
     description = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -855,9 +900,13 @@ class EventMetric(models.Model):
 
 class Mission(models.Model):
     STATUS_CHOICES = [
-        ('planned', 'Planifiée'),
+        ('draft', 'Brouillon'),
+        ('submitted', 'Soumise'),
+        ('approved', 'Approuvée'),
+        ('rejected', 'Rejetée'),
         ('in_progress', 'En cours'),
-        ('completed', 'Terminée'),
+        ('report_submitted', 'Rapport soumis'),
+        ('settled', 'Réglée'),
         ('cancelled', 'Annulée'),
     ]
 
@@ -866,11 +915,12 @@ class Mission(models.Model):
     )
     title = models.CharField(max_length=255)
     description = models.TextField(blank=True, default='')
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='planned')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='draft')
 
     destination_name = models.CharField(max_length=255)
     destination_lat = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     destination_lng = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    distance_km = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
 
     start_date = models.DateField()
     end_date = models.DateField(null=True, blank=True)
@@ -893,6 +943,17 @@ class Mission(models.Model):
 
     expense_report = models.TextField(blank=True, default='')
     mission_report = models.TextField(blank=True, default='')
+
+    # Workflow timestamps and over-cap justification (approver-supplied only).
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    approved_at = models.DateTimeField(null=True, blank=True)
+    settled_at = models.DateTimeField(null=True, blank=True)
+    per_diem_justification = models.TextField(blank=True, default='')
+    per_diem_justification_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='mission_cap_justifications'
+    )
+    per_diem_justified_at = models.DateTimeField(null=True, blank=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -936,7 +997,7 @@ class Mission(models.Model):
 
     @property
     def is_active(self):
-        return self.status in ('planned', 'in_progress')
+        return self.status in ('submitted', 'approved', 'in_progress', 'report_submitted')
 
 
 class MissionMember(models.Model):
@@ -962,3 +1023,680 @@ class MissionMember(models.Model):
         role = ' (Chef)' if self.is_leader else ''
         return f'{self.user.username} - {self.mission.title}{role}'
 
+
+class MissionTransport(models.Model):
+    """Moyen de transport utilisé pour une mission (0 à N par mission)."""
+    MODE_CHOICES = [
+        ('avion', 'Avion'),
+        ('vehicule_personnel', 'Véhicule personnel'),
+        ('vehicule_parc', 'Véhicule du parc'),
+        ('taxi', 'Taxi'),
+        ('bus', 'Bus'),
+        ('train', 'Train'),
+        ('bateau', 'Bateau'),
+        ('autre', 'Autre'),
+    ]
+
+    mission = models.ForeignKey(Mission, on_delete=models.CASCADE, related_name='transports')
+    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name='mission_transports')
+    mode = models.CharField(max_length=30, choices=MODE_CHOICES, default='taxi')
+    description = models.CharField(max_length=255, blank=True, default='')
+    # Véhicule du parc sélectionné (uniquement pour le mode vehicule_parc)
+    vehicule = models.ForeignKey(
+        'Vehicle', on_delete=models.SET_NULL, null=True, blank=True, related_name='mission_transports'
+    )
+    # Coût du billet (transport public) OU montant du carburant (véhicule privé / parc)
+    cout = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'mission_transports'
+        verbose_name = 'Transport de mission'
+        verbose_name_plural = 'Transports de mission'
+        ordering = ['id']
+
+    def __str__(self):
+        return f'{self.get_mode_display()} - {self.mission.title}'
+
+
+class CompanyMissionSettings(models.Model):
+    """Configuration métier des missions, propre à chaque entreprise."""
+    APPROVAL_LEVEL_CHOICES = (
+        (1, 'Un niveau'),
+        (2, 'Deux niveaux'),
+    )
+    BUDGET_POLICY_CHOICES = (
+        ('off', 'Désactivé'),
+        ('warn', 'Avertir'),
+        ('block', 'Bloquer'),
+    )
+
+    company = models.OneToOneField(
+        Company, on_delete=models.CASCADE, related_name='mission_settings'
+    )
+    approval_levels = models.PositiveSmallIntegerField(
+        choices=APPROVAL_LEVEL_CHOICES, default=1
+    )
+    strict_segregation = models.BooleanField(default=False)
+    advance_cap_percent = models.DecimalField(
+        max_digits=5, decimal_places=2, default=Decimal('80.00')
+    )
+    receipt_threshold = models.DecimalField(
+        max_digits=12, decimal_places=2, default=Decimal('50000.00')
+    )
+    default_currency = models.CharField(max_length=10, default='xof')
+    supported_currencies = models.JSONField(default=list, blank=True)
+    # Kept for future use: Project currently has no budget field (see design note).
+    budget_policy = models.CharField(
+        max_length=10, choices=BUDGET_POLICY_CHOICES, default='off'
+    )
+    approvers = models.ManyToManyField(
+        User, related_name='mission_approver_settings', blank=True
+    )
+    finance_users = models.ManyToManyField(
+        User, related_name='mission_finance_settings', blank=True
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'company_mission_settings'
+        verbose_name = 'Paramètres mission entreprise'
+
+    def __str__(self):
+        return f'Paramètres missions — {self.company.name}'
+
+    def currencies(self):
+        """Supported codes with the default always first."""
+        default = str(self.default_currency or 'xof').strip().lower()
+        ordered = [default] if default else []
+        for code in (self.supported_currencies or []):
+            code = str(code).strip().lower()
+            if code and code not in ordered:
+                ordered.append(code)
+        return ordered
+
+
+class PerDiemScale(models.Model):
+    """Barème d'indemnité journalière par zone et devise."""
+    company = models.ForeignKey(
+        Company, on_delete=models.CASCADE, related_name='per_diem_scales'
+    )
+    zone_name = models.CharField(max_length=100)
+    daily_rate = models.DecimalField(max_digits=12, decimal_places=2)
+    currency = models.CharField(max_length=10, default='xof')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'per_diem_scales'
+        verbose_name = 'Barème d\'indemnité'
+        verbose_name_plural = 'Barèmes d\'indemnité'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['company', 'zone_name'], name='unique_company_per_diem_zone'
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.zone_name} — {self.daily_rate} {self.currency}'
+
+
+class MissionHistory(models.Model):
+    """Journal append-only des transitions du workflow mission."""
+    mission = models.ForeignKey(
+        Mission, on_delete=models.CASCADE, related_name='history'
+    )
+    actor = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='mission_transitions'
+    )
+    action = models.CharField(max_length=30)
+    from_state = models.CharField(max_length=20)
+    to_state = models.CharField(max_length=20)
+    comment = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'mission_history'
+        ordering = ['created_at', 'id']
+        indexes = [
+            models.Index(fields=['mission', 'created_at']),
+        ]
+
+    def __str__(self):
+        return f'{self.mission_id}: {self.from_state} → {self.to_state}'
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            raise ValueError('MissionHistory est append-only.')
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError('MissionHistory est append-only.')
+
+
+class MissionAdvance(models.Model):
+    """Avance unique versée au voyageur sur une mission approuvée."""
+    METHOD_CHOICES = (
+        ('bank_transfer', 'Virement bancaire'),
+        ('cash', 'Espèces'),
+        ('mobile_money', 'Mobile money'),
+        ('other', 'Autre'),
+    )
+
+    mission = models.OneToOneField(
+        Mission, on_delete=models.CASCADE, related_name='advance'
+    )
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    date = models.DateField()
+    method = models.CharField(max_length=30, choices=METHOD_CHOICES)
+    recorded_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, related_name='mission_advances'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'mission_advances'
+        verbose_name = 'Avance de mission'
+
+    def __str__(self):
+        return f'Avance {self.amount} — {self.mission.title}'
+
+
+class MissionExpense(models.Model):
+    """Ligne de dépense joignable à une mission (justificatif = File)."""
+    TYPE_CHOICES = (
+        ('per_diem', 'Indemnité journalière'),
+        ('accommodation', 'Hébergement'),
+        ('transport', 'Transport'),
+        ('other', 'Autre'),
+    )
+
+    mission = models.ForeignKey(
+        Mission, on_delete=models.CASCADE, related_name='expenses'
+    )
+    type = models.CharField(max_length=30, choices=TYPE_CHOICES)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    date = models.DateField()
+    currency = models.CharField(max_length=10, default='xof')
+    receipt = models.ForeignKey(
+        'File', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='mission_expenses'
+    )
+    justification = models.TextField(blank=True, default='')
+    approved_amount = models.DecimalField(
+        max_digits=12, decimal_places=2, null=True, blank=True
+    )
+    justified = models.BooleanField(default=False)
+    justified_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='justified_mission_expenses'
+    )
+    justified_at = models.DateTimeField(null=True, blank=True)
+    created_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='created_mission_expenses'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'mission_expenses'
+        ordering = ['date', 'id']
+
+    def __str__(self):
+        return f'{self.get_type_display()} — {self.amount} {self.currency}'
+
+
+class MissionSettlement(models.Model):
+    """Résultat de règlement immuable (une seule ligne par mission)."""
+    DIRECTION_CHOICES = (
+        ('company_owes', 'Entreprise doit au voyageur'),
+        ('traveller_refunds', 'Voyageur rembourse'),
+        ('none', 'Solde nul'),
+    )
+
+    mission = models.OneToOneField(
+        Mission, on_delete=models.CASCADE, related_name='settlement'
+    )
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    direction = models.CharField(max_length=20, choices=DIRECTION_CHOICES)
+    recorded_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, related_name='mission_settlements'
+    )
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    snapshot = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        db_table = 'mission_settlements'
+        verbose_name = 'Règlement de mission'
+
+    def __str__(self):
+        return f'{self.mission.title} — {self.direction} {self.amount}'
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            raise ValueError('MissionSettlement est immuable.')
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError('MissionSettlement est immuable.')
+
+
+# ==============================================================================
+# PARC AUTO — Gestion de flotte de véhicules (multi-tenant par entreprise)
+# ==============================================================================
+
+
+class Vehicle(models.Model):
+    """Véhicule du parc (référentiel)"""
+    FUEL_CHOICES = (
+        ('essence', 'Essence'),
+        ('diesel', 'Diesel'),
+        ('hybride', 'Hybride'),
+        ('electrique', 'Électrique'),
+        ('gpl', 'GPL'),
+    )
+
+    STATUS_CHOICES = (
+        ('disponible', 'Disponible'),
+        ('en_mission', 'En mission'),
+        ('en_maintenance', 'En maintenance'),
+        ('reforme', 'Réformé'),
+    )
+
+    TYPE_VEHICULE_CHOICES = (
+        ('berline', 'Berline'),
+        ('suv', 'SUV / 4x4'),
+        ('pickup', 'Pick-up'),
+        ('utilitaire', 'Utilitaire'),
+        ('camion', 'Camion'),
+        ('moto', 'Moto'),
+        ('autre', 'Autre'),
+    )
+
+    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name='vehicles')
+    immatriculation = models.CharField(max_length=50)
+    marque = models.CharField(max_length=100)
+    modele = models.CharField(max_length=100)
+    annee = models.IntegerField(null=True, blank=True)
+    type_vehicule = models.CharField(max_length=20, choices=TYPE_VEHICULE_CHOICES, default='berline')
+    type_carburant = models.CharField(max_length=20, choices=FUEL_CHOICES, default='diesel')
+    numero_chassis = models.CharField(max_length=100, blank=True, default='')  # VIN
+    statut = models.CharField(max_length=20, choices=STATUS_CHOICES, default='disponible')
+
+    # Kilométrage courant (mis à jour via les relevés)
+    odometer_km = models.FloatField(default=0)
+
+    # Coûts
+    cout_achat = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    cout_kilometre = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    consommation_moyenne = models.FloatField(default=0)  # L/100km
+
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='vehicles_created')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'vehicles'
+        verbose_name = 'Véhicule'
+        verbose_name_plural = 'Véhicules'
+        ordering = ['immatriculation']
+        constraints = [
+            models.UniqueConstraint(fields=['company', 'immatriculation'], name='unique_company_vehicle')
+        ]
+        indexes = [
+            models.Index(fields=['company', 'statut']),
+        ]
+
+    def __str__(self):
+        return f'{self.immatriculation} - {self.marque} {self.modele}'
+
+    def current_assignment(self):
+        return self.assignments.filter(end_date__isnull=True).order_by('-start_date').first()
+
+
+class VehiclePhoto(models.Model):
+    """Photo d'un véhicule du parc."""
+    vehicle = models.ForeignKey(Vehicle, on_delete=models.CASCADE, related_name='photos')
+    image = models.ImageField(upload_to='vehicles/photos/')
+    caption = models.CharField(max_length=200, blank=True, default='')
+    uploaded_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='vehicle_photos_uploaded')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'vehicle_photos'
+        verbose_name = 'Photo véhicule'
+        verbose_name_plural = 'Photos véhicules'
+        ordering = ['created_at']
+
+    def __str__(self):
+        return f'{self.vehicle} — photo {self.id}'
+
+
+class VehicleAssignment(models.Model):
+    """Affectation temporaire ou permanente d'un véhicule à un employé/service"""
+    TYPE_CHOICES = (
+        ('temporaire', 'Temporaire'),
+        ('permanente', 'Permanente'),
+    )
+
+    vehicle = models.ForeignKey(Vehicle, on_delete=models.CASCADE, related_name='assignments')
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='vehicle_assignments', null=True, blank=True)
+    service_name = models.CharField(max_length=200, blank=True, default='')
+    type = models.CharField(max_length=20, choices=TYPE_CHOICES, default='temporaire')
+    start_date = models.DateField()
+    end_date = models.DateField(null=True, blank=True)
+    notes = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'vehicle_assignments'
+        verbose_name = 'Affectation de véhicule'
+        verbose_name_plural = 'Affectations de véhicules'
+        ordering = ['-start_date']
+        indexes = [
+            models.Index(fields=['vehicle', 'start_date']),
+            models.Index(fields=['user']),
+        ]
+
+    def __str__(self):
+        target = self.user.username if self.user else self.service_name
+        return f'{self.vehicle} -> {target}'
+
+    @property
+    def is_active(self):
+        return self.end_date is None
+
+
+class VehicleDocument(models.Model):
+    """Document numérique d'un véhicule (carte grise, assurance, CT, leasing)"""
+    TYPE_CHOICES = (
+        ('carte_grise', 'Carte grise'),
+        ('assurance', 'Assurance'),
+        ('controle_technique', 'Contrôle technique'),
+        ('leasing', 'Contrat de leasing'),
+        ('autre', 'Autre'),
+    )
+
+    vehicle = models.ForeignKey(Vehicle, on_delete=models.CASCADE, related_name='documents')
+    type = models.CharField(max_length=30, choices=TYPE_CHOICES)
+    title = models.CharField(max_length=200)
+    file_name = models.CharField(max_length=500, blank=True, default='')
+    file_url = models.CharField(max_length=1000, blank=True, default='')
+    numero = models.CharField(max_length=200, blank=True, default='')
+    date_emission = models.DateField(null=True, blank=True)
+    date_expiration = models.DateField(null=True, blank=True)
+    notes = models.TextField(blank=True, default='')
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='vehicle_docs_created')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'vehicle_documents'
+        verbose_name = 'Document véhicule'
+        verbose_name_plural = 'Documents véhicules'
+        ordering = ['-date_expiration']
+
+    def __str__(self):
+        return f'{self.get_type_display()} - {self.vehicle}'
+
+    @property
+    def is_expired(self):
+        return bool(self.date_expiration and self.date_expiration < timezone.now().date())
+
+    @property
+    def expires_soon(self):
+        if not self.date_expiration:
+            return False
+        return self.date_expiration <= timezone.now().date() + timezone.timedelta(days=30)
+
+
+class Maintenance(models.Model):
+    """Tâche de maintenance corrective ou préventive d'un véhicule"""
+    TYPE_CHOICES = (
+        ('preventive', 'Préventive'),
+        ('corrective', 'Corrective'),
+        ('vidange', 'Vidange'),
+        ('controle_technique', 'Contrôle technique'),
+        ('pneu', 'Pneumatique'),
+        ('autre', 'Autre'),
+    )
+
+    STATUS_CHOICES = (
+        ('planifiee', 'Planifiée'),
+        ('en_cours', 'En cours'),
+        ('terminee', 'Terminée'),
+        ('annulee', 'Annulée'),
+    )
+
+    vehicle = models.ForeignKey(Vehicle, on_delete=models.CASCADE, related_name='maintenances')
+    type = models.CharField(max_length=30, choices=TYPE_CHOICES, default='preventive')
+    title = models.CharField(max_length=255)
+    description = models.TextField(blank=True, default='')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='planifiee')
+    scheduled_date = models.DateField(null=True, blank=True)
+    completed_date = models.DateField(null=True, blank=True)
+    odometer_at = models.FloatField(null=True, blank=True)
+    cout = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    fournisseur = models.CharField(max_length=200, blank=True, default='')
+    facture_ref = models.CharField(max_length=200, blank=True, default='')
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='maintenances_created')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'maintenances'
+        verbose_name = 'Maintenance'
+        verbose_name_plural = 'Maintenances'
+        ordering = ['-scheduled_date']
+        indexes = [
+            models.Index(fields=['vehicle', 'status']),
+            models.Index(fields=['status', 'scheduled_date']),
+        ]
+
+    def __str__(self):
+        return f'{self.get_type_display()} - {self.vehicle} - {self.title}'
+
+
+class MaintenanceSchedule(models.Model):
+    """Planification des révisions systématiques (intervalle kilométrique ou temporel)"""
+    vehicle = models.ForeignKey(Vehicle, on_delete=models.CASCADE, related_name='maintenance_schedules')
+    title = models.CharField(max_length=255)
+    interval_kilometers = models.FloatField(null=True, blank=True)
+    interval_months = models.IntegerField(null=True, blank=True)
+    last_done_km = models.FloatField(null=True, blank=True)
+    last_done_date = models.DateField(null=True, blank=True)
+    next_due_km = models.FloatField(null=True, blank=True)
+    next_due_date = models.DateField(null=True, blank=True)
+    notes = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'maintenance_schedules'
+        verbose_name = "Calendrier d'entretien"
+        verbose_name_plural = "Calendriers d'entretien"
+        ordering = ['next_due_date']
+
+    def __str__(self):
+        return f'{self.title} - {self.vehicle}'
+
+    @property
+    def is_due(self):
+        today = timezone.now().date()
+        if self.next_due_date and self.next_due_date <= today:
+            return True
+        if self.next_due_km and self.vehicle.odometer_km >= self.next_due_km:
+            return True
+        return False
+
+
+class OdometerReading(models.Model):
+    """Relevé de kilométrage (saisie manuelle ou télématique)"""
+    vehicle = models.ForeignKey(Vehicle, on_delete=models.CASCADE, related_name='odometer_readings')
+    odometer_km = models.FloatField()
+    recorded_date = models.DateField()
+    source = models.CharField(max_length=30, choices=(('manuel', 'Manuel'), ('telematic', 'Télématique')), default='manuel')
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='odometer_readings')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'odometer_readings'
+        verbose_name = 'Relevé kilométrique'
+        verbose_name_plural = 'Relevés kilométriques'
+        ordering = ['-recorded_date']
+
+    def __str__(self):
+        return f'{self.vehicle} - {self.odometer_km} km'
+
+
+class FuelRecord(models.Model):
+    """Plein de carburant d'un véhicule"""
+    vehicle = models.ForeignKey(Vehicle, on_delete=models.CASCADE, related_name='fuel_records')
+    date = models.DateField()
+    volume_liters = models.FloatField()
+    cost = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    station = models.CharField(max_length=200, blank=True, default='')
+    odometer_km = models.FloatField(null=True, blank=True)
+    full_tank = models.BooleanField(default=True)
+    currency = models.CharField(max_length=10, default='xof', blank=True)
+    notes = models.TextField(blank=True, default='')
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='fuel_records')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'fuel_records'
+        verbose_name = 'Plein carburant'
+        verbose_name_plural = 'Pleins carburant'
+        ordering = ['-date']
+        indexes = [
+            models.Index(fields=['vehicle', 'date']),
+        ]
+
+    def __str__(self):
+        return f'{self.vehicle} - {self.volume_liters} L - {self.date}'
+
+    @property
+    def cost_per_liter(self):
+        if not self.volume_liters:
+            return 0
+        return float(self.cost) / self.volume_liters
+
+
+class DriverProfile(models.Model):
+    """Fiche conducteur : affectations, permis, date d'expiration"""
+    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name='drivers')
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='driver_profile')
+    full_name = models.CharField(max_length=200)
+    type_permis = models.CharField(max_length=50, blank=True, default='')
+    date_expiration_permis = models.DateField(null=True, blank=True)
+    numero_permis = models.CharField(max_length=100, blank=True, default='')
+    telephone = models.CharField(max_length=50, blank=True, default='')
+    email = models.CharField(max_length=200, blank=True, default='')
+    notes = models.TextField(blank=True, default='')
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='drivers_created')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'driver_profiles'
+        verbose_name = 'Conducteur'
+        verbose_name_plural = 'Conducteurs'
+        ordering = ['full_name']
+
+    def __str__(self):
+        return self.full_name
+
+    @property
+    def permis_expired(self):
+        return bool(self.date_expiration_permis and self.date_expiration_permis < timezone.now().date())
+
+    @property
+    def permis_expires_soon(self):
+        if not self.date_expiration_permis:
+            return False
+        return self.date_expiration_permis <= timezone.now().date() + timezone.timedelta(days=30)
+
+
+class DriverInfraction(models.Model):
+    """Amende / contredanse attribuée à un conducteur"""
+    TYPE_CHOICES = (
+        ('excès_vitesse', 'Excès de vitesse'),
+        ('stationnement', 'Stationnement'),
+        ('feu_rouge', 'Feu rouge'),
+        ('telephone', 'Téléphone au volant'),
+        ('alcool', "Conduite en état d'ivresse"),
+        ('autre', 'Autre'),
+    )
+
+    STATUS_CHOICES = (
+        ('en_attente', "En attente de paiement"),
+        ('payee', 'Payée'),
+        ('conteste', 'Contestée'),
+    )
+
+    driver = models.ForeignKey(DriverProfile, on_delete=models.CASCADE, related_name='infractions')
+    type = models.CharField(max_length=30, choices=TYPE_CHOICES)
+    description = models.TextField(blank=True, default='')
+    montant = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    currency = models.CharField(max_length=10, default='xof', blank=True)
+    date = models.DateField()
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='en_attente')
+    lieu = models.CharField(max_length=255, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'driver_infractions'
+        verbose_name = 'Infraction conducteur'
+        verbose_name_plural = 'Infractions conducteurs'
+        ordering = ['-date']
+
+    def __str__(self):
+        return f'{self.get_type_display()} - {self.driver} - {self.montant}'
+
+
+
+class Subscription(models.Model):
+    """Abonnement d'une entreprise (Stripe)"""
+    PLAN_CHOICES = (
+        ('starter', 'Starter'),
+        ('team', 'Team'),
+        ('business', 'Business'),
+    )
+    BILLING_CYCLE_CHOICES = (
+        ('month', 'Mensuel'),
+        ('year', 'Annuel'),
+    )
+    STATUS_CHOICES = (
+        ('active', 'Actif'),
+        ('trialing', "Période d'essai"),
+        ('past_due', 'Impayé'),
+        ('canceled', 'Annulé'),
+        ('incomplete', 'Incomplet'),
+        ('unpaid', 'Non payé'),
+    )
+
+    company = models.OneToOneField(Company, on_delete=models.CASCADE, related_name='subscription')
+    plan = models.CharField(max_length=20, choices=PLAN_CHOICES)
+    billing_cycle = models.CharField(max_length=10, choices=BILLING_CYCLE_CHOICES, default='month')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='active')
+    stripe_customer_id = models.CharField(max_length=255, blank=True, default='')
+    stripe_subscription_id = models.CharField(max_length=255, blank=True, null=True, unique=True)
+    current_period_end = models.DateTimeField(null=True, blank=True)
+    trial_start = models.DateTimeField(null=True, blank=True)
+    trial_end = models.DateTimeField(null=True, blank=True)
+    cancel_at_period_end = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'subscriptions'
+        verbose_name = 'Abonnement'
+        verbose_name_plural = 'Abonnements'
+
+    def __str__(self):
+        return f'{self.company.name} - {self.get_plan_display()}'
